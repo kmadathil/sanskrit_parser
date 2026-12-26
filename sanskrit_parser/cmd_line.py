@@ -4,7 +4,7 @@
 
 """
 from os.path import dirname, basename, splitext, join
-from argparse import ArgumentParser
+from argparse import ArgumentParser, SUPPRESS
 import logging
 from sanskrit_parser import Parser
 from indic_transliteration import sanscript
@@ -24,6 +24,7 @@ def getVakyaArgs(argv=None):
     """
     # Parser Setup
     parser = ArgumentParser(description='Vakya Analyzer')
+    parser.prog += ' vakya'
     # String to encode
     parser.add_argument('data', nargs="?", type=str, default="astyuttarasyAMdishidevatAtmA")
     # Input Encoding (autodetect by default)
@@ -120,6 +121,7 @@ def getSandhiArgs(argv=None):
     """
     # Parser Setup
     parser = ArgumentParser(description='Sandhi Analyzer')
+    parser.prog += ' sandhi'
     # String to encode
     parser.add_argument('data', nargs="?", type=str, default="astyuttarasyAMdishidevatAtmA")
     # Input Encoding (autodetect by default)
@@ -169,6 +171,7 @@ def getTagsArgs(argv=None):
     """
     # Parser Setup
     parser = ArgumentParser(description='Morphological tags')
+    parser.prog += ' tags'
     # String to encode
     parser.add_argument('data', nargs="?", type=str, default="adhi")
     # Input Encoding (autodetect by default)
@@ -235,15 +238,15 @@ def cmd_line():
     """ Command Line Wrapper Function
     """
     parser = ArgumentParser(description='Sanskrit Parser',
-                            usage='%(prog)s [sandhi|vakya|tag]  [options] \n\n Use %(prog)s [sandhi|vakya|tag] --help for further options',
-                            add_help=False)
-
-    parser.add_argument('command', help='Subcommand to run',
-                        choices=["sandhi", "vakya", "tags"])
+                            epilog='Use %(prog)s COMMAND --help for command options.')
     parser.add_argument('--debug', action='store_true')
+    commands = parser.add_subparsers(dest='command', required=True)
+    for handler in (sandhi, vakya, tags):
+        # Leave -h/--help to the command's own argument parser.
+        command = commands.add_parser(handler.__name__, add_help=False)
+        command.add_argument('--debug', action='store_true', default=SUPPRESS)
+        command.set_defaults(handler=handler)
 
-    # parse_args defaults to [1:] for args, but you need to
-    # exclude the rest of the args too, or validation will fail
     args, rest = parser.parse_known_args()
 
     # Logging
@@ -261,9 +264,4 @@ def cmd_line():
     # else:
     #    enable_file_logger(level=logging.INFO)
 
-    if not hasattr(args, 'command'):
-        print('Unrecognized command')
-        parser.print_help()
-        exit(1)
-    # use dispatch pattern to invoke method with same name
-    eval(getattr(args, 'command')+"(rest)")
+    args.handler(rest)
