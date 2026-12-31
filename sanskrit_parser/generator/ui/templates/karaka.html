@@ -50,6 +50,10 @@
     .k-noun { background: #d6e8f5; color: #1c5a87; }
     .k-particle { background: #efe2c9; color: #87651c; }
     .k-verb { background: #e0d6ef; color: #5a3c87; }
+    .k-compound { background: #dcebd3; color: #3f6a22; }
+    .el-card.compound { background: #f4f8ef; border-color: #c4d6b4; }
+    .members { display: flex; flex-direction: column; gap: 8px;
+               border-left: 3px solid #c4d6b4; padding-left: 8px; }
     .el-head .grow { flex: 1; }
     .row2 { display: grid; grid-template-columns: 1fr 70px; gap: 8px; }
     .sem-box { border: 1px solid #e2dccc; border-radius: 6px; max-height: 132px;
@@ -155,6 +159,7 @@
         <button class="btn btn-add" onclick="addEl('noun')">+ Noun</button>
         <button class="btn btn-add" onclick="addEl('particle')">+ Particle</button>
         <button class="btn btn-add" onclick="addEl('verb')">+ Verb</button>
+        <button class="btn btn-add" onclick="addEl('compound')">+ Compound</button>
         <button class="btn btn-ghost" onclick="clearEls()">clear</button>
       </div>
     </div>
@@ -166,23 +171,6 @@
         <span>show evaluation at each sūtra (what matched, and why)</span></label>
       <label class="sem-opt" style="font-size:.82rem;"><input type="checkbox" id="opt-sandhi">
         <span>join words with sandhi (संहिता) — omits per-word forms</span></label>
-      <label class="sem-opt" style="font-size:.82rem;">
-        <span><b>bahuvrīhi</b> — referent liṅga (exocentric, declines in the external referent):</span>
-        <select id="opt-referent-linga" style="margin-left:.4rem;">
-          <option value="">— (not a bahuvrīhi) —</option>
-          <option value="pum">puṁ (m.)</option>
-          <option value="strI">strī (f.)</option>
-          <option value="napum">napuṁ (n.)</option>
-        </select></label>
-      <label class="sem-opt" style="font-size:.82rem;">
-        <span><b>dvandva / ekaśeṣa</b> — coordinate the samāsa members:</span>
-        <select id="opt-samasa-type" style="margin-left:.4rem;">
-          <option value="">— (none) —</option>
-          <option value="dvandva">dvandva (द्वन्द्व — derived vacana: धवखदिरौ)</option>
-          <option value="ekasesa">ekaśeṣa (एकशेष — same-form → one: रामौ)</option>
-        </select>
-        <label style="margin-left:.4rem;"><input type="checkbox" id="opt-samahara">
-          <span>samāhāra (aggregate → napuṁsaka sg: पाणिपादम्)</span></label></label>
     </div>
 
     <button class="btn btn-primary" style="width:100%;" onclick="derive()">Derive →</button>
@@ -210,34 +198,38 @@ const VIB_NAMES = {{ vibhaktis|tojson }};
 let elements = [];
 let _uid = 0;
 
-function addEl(kind, preset) {
+// A compound holds its own members, kind and options, so a sentence may have several.
+function newEl(kind, preset = {}) {
   const e = { id: ++_uid, kind };
-  if (kind === 'noun')     { e.stem = (INV.stems[0]||{}).name; e.vacana = 1; e.vibhakti = 0; e.strI_abs = false;
-                             e.sem = new Set(); e.dir = ''; e.samasa = false; e.ssem = new Set(); e.tags = new Set(); }
-  if (kind === 'particle') { e.word = (INV.particles[0]||{}).name; e.psem = new Set(); e.dir = 'pUrva'; e.samasa = false; e.ssem = new Set(); }
-  if (kind === 'verb')     { e.verb = (INV.verbs[0]||{}).name; }
-  if (preset) Object.assign(e, preset);
-  if (preset && preset.sem)  e.sem  = new Set(preset.sem);
-  if (preset && preset.psem) e.psem = new Set(preset.psem);
-  if (preset && preset.ssem) e.ssem = new Set(preset.ssem);
-  if (preset && preset.tags) e.tags = new Set(preset.tags);
-  elements.push(e);
-  render();
+  if (kind === 'noun')     Object.assign(e, { stem: (INV.stems[0]||{}).name, vacana: 1, vibhakti: 0, strI_abs: false, dir: '' });
+  if (kind === 'particle') Object.assign(e, { word: (INV.particles[0]||{}).name, dir: 'pUrva' });
+  if (kind === 'verb')     e.verb = (INV.verbs[0]||{}).name;
+  if (kind === 'compound') Object.assign(e, { type: '', referent_linga: 'pum', samahara: false });
+  Object.assign(e, preset);
+  if (kind === 'compound')
+    e.members = (preset.members || [{ kind: 'noun' }, { kind: 'noun' }]).map(m => newEl(m.kind, m));
+  else
+    for (const f of ['sem', 'psem', 'ssem', 'tags']) e[f] = new Set(preset[f] || []);
+  return e;
 }
-function removeEl(id)  { elements = elements.filter(e => e.id !== id); render(); }
+function addEl(kind, preset)   { elements.push(newEl(kind, preset)); render(); }
+function addMember(cid, kind)  { locate(cid).el.members.push(newEl(kind)); render(); }
+// An element by id, with the list holding it: the sentence, or a compound's members.
+function locate(id, list = elements) {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].id === id) return { el: list[i], list, i };
+    const inner = list[i].members && locate(id, list[i].members);
+    if (inner) return inner;
+  }
+  return null;
+}
+function removeEl(id)  { const { list, i } = locate(id); list.splice(i, 1); render(); }
 function moveEl(id, d) {
-  const i = elements.findIndex(e => e.id === id), j = i + d;
-  if (j < 0 || j >= elements.length) return;
-  [elements[i], elements[j]] = [elements[j], elements[i]]; render();
+  const { list, i } = locate(id), j = i + d;
+  if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]]; render();
 }
-function clearEls() { elements = []; setCompoundOpts({}); render(); }
-
-// Compound-level controls; reset with the elements so they never leak into the next sentence.
-function setCompoundOpts(o) {
-  document.getElementById('opt-referent-linga').value = o.referent_linga || '';
-  document.getElementById('opt-samasa-type').value = o.samasa_type || '';
-  document.getElementById('opt-samahara').checked = !!o.samahara;
-}
+function clearEls() { elements = []; render(); }
 
 function opts(list, sel, deva) {
   // An unlisted name must show as itself, not as whatever option comes first.
@@ -250,16 +242,59 @@ function opts(list, sel, deva) {
 
 function render() {
   const box = document.getElementById('elements');
-  if (!elements.length) { box.innerHTML = '<div class="muted" style="font-size:.85rem;">No elements yet — add a noun, particle, or verb.</div>'; return; }
-  box.innerHTML = elements.map((e, i) => {
+  if (!elements.length) { box.innerHTML = '<div class="muted" style="font-size:.85rem;">No elements yet — add a noun, particle, verb, or compound.</div>'; return; }
+  box.innerHTML = elements.map(e => e.kind === 'compound' ? compoundCard(e) : elCard(e)).join('');
+}
+
+function cardHead(e, title) {
+  return `<div class="el-head">
+        <span class="el-kind k-${e.kind}">${title}</span>
+        <span class="grow"></span>
+        <button class="btn btn-ghost" onclick="moveEl(${e.id},-1)" title="up">↑</button>
+        <button class="btn btn-ghost" onclick="moveEl(${e.id},1)" title="down">↓</button>
+        <button class="btn btn-ghost" onclick="removeEl(${e.id})" title="remove">✕</button>
+      </div>`;
+}
+
+const COMPOUND_TYPES = [
+  ['', 'tatpuruṣa / avyayībhāva … (the rules decide)'],
+  ['bahuvrihi', 'bahuvrīhi (बहुव्रीहि — describes something else: पीताम्बरः)'],
+  ['dvandva', 'dvandva (द्वन्द्व — “and”: धवखदिरौ)'],
+  ['ekasesa', 'ekaśeṣa (एकशेष — one remains: रामौ)'],
+];
+const LINGAS = [['pum', 'puṁ (m.)'], ['strI', 'strī (f.)'], ['napum', 'napuṁ (n.)']];
+const pick = (list, sel) => list.map(([v, l]) =>
+  `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}</option>`).join('');
+
+function compoundCard(c) {
+  const extra = {
+    bahuvrihi: `<label class="muted-d">liṅga of what it describes
+        <select style="margin-top:3px;" onchange="setF(${c.id},'referent_linga',this.value)">${pick(LINGAS, c.referent_linga)}</select></label>`,
+    dvandva: `<label class="sem-opt"><input type="checkbox" ${c.samahara ? 'checked' : ''}
+        onchange="setF(${c.id},'samahara',this.checked)">
+        <span><b>samāhāra</b> — taken as one group, napuṁsaka sg. (पाणिपादम्)</span></label>`,
+  }[c.type] || '';
+  return `<div class="el-card compound">
+      ${cardHead(c, 'compound')}
+      <select onchange="setF(${c.id},'type',this.value)">${pick(COMPOUND_TYPES, c.type)}</select>
+      ${extra}
+      <div class="members">${c.members.map((m, i) =>
+        elCard(m, true, i === c.members.length - 1)).join('')}</div>
+      <div class="add-bar">
+        <button class="btn btn-add" onclick="addMember(${c.id},'noun')">+ Noun member</button>
+        <button class="btn btn-add" onclick="addMember(${c.id},'particle')">+ Particle member</button>
+      </div>
+    </div>`;
+}
+
+// A noun, particle or verb. A compound member has its vigraha vibhakti, properties and
+// samāsa sense instead of the governance settings a free-standing word has.
+function elCard(e, member = false, last = false) {
     let body = '';
-    // Samāsa toggle (noun/particle): mark the element a compound member
-    // (?samAsa_vivakza); when on, offer the member's vigraha vibhakti, properties and sense. Consecutive
-    // samāsa members form one compound (the backend omits avasāna between them).
     const vibOpts = ['— let the engine decide —', ...VIB_NAMES.slice(0, 7).map((n, k) => `${k+1} · ${n}`)]
       .map((n, k) => `<option value="${k}" ${e.vibhakti===k?'selected':''}>${n}</option>`).join('');
     const nounMemberCtl = (e.kind !== 'noun') ? '' : `
-        <label class="muted" style="font-size:.78rem;">vibhakti in the vigraha (on the last member: the compound's own case)
+        <label class="muted" style="font-size:.78rem;">${last ? "the compound's own vibhakti" : 'vibhakti in the vigraha'}
           <select class="vib-pick" style="margin-top:3px;" onchange="setF(${e.id},'vibhakti',+this.value)">${vibOpts}</select></label>
         <div class="sem-toggle" onclick="this.nextElementSibling.classList.toggle('collapsed')">
           member properties — viśeṣaṇa, saṁjñā … (${e.tags.size} selected) ▾</div>
@@ -270,11 +305,7 @@ function render() {
               onchange="toggleSem(${e.id},'tags','${t.tag}',this.checked)">
               <span><b>${t.tag}</b>${t.label ? ' — '+t.label : ''}</span></label>`).join('')}
         </div>`;
-    const samasaCtl = (e.kind === 'verb') ? '' : `
-      <label class="sem-opt" style="font-size:.82rem;margin-top:8px;border-top:1px dashed #e2dccc;padding-top:6px;">
-        <input type="checkbox" ${e.samasa?'checked':''} onchange="setF(${e.id},'samasa',this.checked);render()">
-        <span><b>samāsa member</b> — adjacent members form one compound</span></label>
-      ${e.samasa ? `${nounMemberCtl}
+    const samasaCtl = !member ? '' : `${nounMemberCtl}
         <div class="sem-toggle" onclick="this.nextElementSibling.classList.toggle('collapsed')">
           samāsa sense (${e.ssem.size} selected) ▾</div>
         <div class="sem-box ${e.ssem.size?'':'collapsed'}">
@@ -282,9 +313,8 @@ function render() {
             <label class="sem-opt"><input type="checkbox" ${e.ssem.has(t.tag)?'checked':''}
               onchange="toggleSem(${e.id},'ssem','${t.tag}',this.checked)">
               <span><b>${t.tag.replace('semantic_','')}</b> — ${t.label.split(' — ').slice(1).join(' — ')||t.label}</span></label>`).join('')}
-        </div>` : ''}`;
+        </div>`;
     if (e.kind === 'noun') {
-      const v = INV.verbs; // unused
       body = `
         <div class="row2">
           <select onchange="setF(${e.id},'stem',this.value)">${opts(INV.stems, e.stem, true)}</select>
@@ -306,17 +336,18 @@ function render() {
               onchange="toggleSem(${e.id},'sem','${t.tag}',this.checked)">
               <span><b>${t.tag.replace('semantic_','')}</b> — ${t.label.split(' — ').slice(1).join(' — ')||t.label}</span></label>`).join('')}
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
+        ${member ? '' : `<div style="display:flex;gap:8px;align-items:center;">
           <label class="muted" style="font-size:.78rem;white-space:nowrap;">yoga-word governs</label>
           <select style="flex:1;" onchange="setF(${e.id},'dir',this.value)">
             <option value=""      ${e.dir?'':'selected'}>— (not a yoga-word)</option>
             <option value="pUrva" ${e.dir==='pUrva'?'selected':''}>preceding (pūrva)</option>
             <option value="para"  ${e.dir==='para'?'selected':''}>following (para)</option>
           </select>
-        </div>`;
+        </div>`}`;
     } else if (e.kind === 'particle') {
       body = `
         <select onchange="setF(${e.id},'word',this.value)">${opts(INV.particles, e.word, true)}</select>
+        ${member ? '' : `
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
           <label class="muted" style="font-size:.78rem;white-space:nowrap;">governs the</label>
           <select style="flex:1;" onchange="setF(${e.id},'dir',this.value)">
@@ -333,7 +364,7 @@ function render() {
             <label class="sem-opt"><input type="checkbox" ${e.psem.has(t.tag)?'checked':''}
               onchange="toggleSem(${e.id},'psem','${t.tag}',this.checked)">
               <span><b>${t.tag.replace('semantic_','')}</b> — ${t.label.split(' — ').slice(1).join(' — ')||t.label}</span></label>`).join('')}
-        </div>`;
+        </div>`}`;
     } else {
       const cur = INV.verbs.find(v => v.name === e.verb) || {};
       const meta = [cur.prayoga, ...(cur.meaning||[])].filter(Boolean).join(', ');
@@ -342,50 +373,39 @@ function render() {
         <div class="muted" style="font-size:.78rem;">${meta || '—'}</div>`;
     }
     return `<div class="el-card">
-      <div class="el-head">
-        <span class="el-kind k-${e.kind}">${e.kind}</span>
-        <span class="grow"></span>
-        <button class="btn btn-ghost" onclick="moveEl(${e.id},-1)" title="up">↑</button>
-        <button class="btn btn-ghost" onclick="moveEl(${e.id},1)" title="down">↓</button>
-        <button class="btn btn-ghost" onclick="removeEl(${e.id})" title="remove">✕</button>
-      </div>
+      ${cardHead(e, e.kind)}
       ${body}${samasaCtl}
     </div>`;
-  }).join('');
 }
 
-function setF(id, f, v)  { const e = elements.find(x => x.id===id); if (e) e[f] = v;
-                           if (f==='verb') render(); }
+function setF(id, f, v)  { locate(id).el[f] = v; if (f === 'verb' || f === 'type') render(); }
 function toggleSem(id, f, tag, on) {
-  const e = elements.find(x => x.id===id); if (!e) return;
-  if (on) e[f].add(tag); else e[f].delete(tag);
+  const { el } = locate(id);
+  if (on) el[f].add(tag); else el[f].delete(tag);
 }
 
 // ── derive ───────────────────────────────────────────────────────────────
-function toSpec() {
-  return elements.map(e => {
-    if (e.kind === 'noun') {
-      // a samāsa member adds its sense(s), vigraha vibhakti, properties + the samasa flag.
-      const s = { stem: e.stem, vacana: e.vacana,
-                  sem: [...e.sem, ...(e.samasa ? [...e.ssem] : [])] };
-      if (e.dir) s.dir = e.dir;          // only a nominal yoga-word carries a direction
-      if (e.strI_abs) s.strI_abs = true;
-      if (e.samasa) {
-        s.samasa = true;
-        if (e.vibhakti) s.vibhakti = e.vibhakti;
-        if (e.tags.size) s.tags = [...e.tags];
-      }
-      return s;
-    }
-    if (e.kind === 'particle') {
-      // samāsa avyaya: use the samāsa sense(s), drop karmapravacanīya governance.
-      const s = { word: e.word, sem: e.samasa ? [...e.ssem] : [...e.psem] };
-      if (e.dir && !e.samasa) s.dir = e.dir;   // omit for a plain/samāsa particle
-      if (e.samasa) s.samasa = true;
-      return s;
-    }
-    return { verb: e.verb };
-  });
+function toSpec(e) {
+  if (e.kind === 'compound') {
+    const s = { compound: e.members.map(memberSpec), type: e.type };
+    if (e.type === 'bahuvrihi') s.referent_linga = e.referent_linga;
+    if (e.type === 'dvandva')   s.samahara = e.samahara;
+    return s;
+  }
+  if (e.kind === 'verb') return { verb: e.verb };
+  const s = e.kind === 'noun' ? { stem: e.stem, vacana: e.vacana, sem: [...e.sem] }
+                              : { word: e.word, sem: [...e.psem] };
+  if (e.dir) s.dir = e.dir;          // only a yoga-word / karmapravacanīya carries a direction
+  if (e.strI_abs) s.strI_abs = true;
+  return s;
+}
+function memberSpec(e) {
+  if (e.kind === 'particle') return { word: e.word, sem: [...e.ssem] };
+  const s = { stem: e.stem, vacana: e.vacana, sem: [...e.sem, ...e.ssem] };
+  if (e.strI_abs)  s.strI_abs = true;
+  if (e.vibhakti)  s.vibhakti = e.vibhakti;
+  if (e.tags.size) s.tags = [...e.tags];
+  return s;
 }
 
 // Focus-safe filter of a sem-box's options (no re-render → input keeps focus).
@@ -397,21 +417,18 @@ function filterSem(input) {
 }
 
 async function derive() {
-  const sentence = toSpec();
+  const sentence = elements.map(toSpec);
   if (!sentence.length) return;
   const enc  = document.getElementById('encoding').value;
   const tags = document.getElementById('opt-tags').checked;
   const ev   = document.getElementById('opt-eval').checked;
   const sandhi = document.getElementById('opt-sandhi').checked;
-  const referent_linga = document.getElementById('opt-referent-linga').value;
-  const samasa_type = document.getElementById('opt-samasa-type').value;
-  const samahara = document.getElementById('opt-samahara').checked;
   const res = document.getElementById('results');
   res.innerHTML = '<div class="spin">Deriving…</div>';
   try {
     const r = await fetch('/api/karaka', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ sentence, encoding: enc, tags, eval: ev, sandhi, referent_linga, samasa_type, samahara }) });
+      body: JSON.stringify({ sentence, encoding: enc, tags, eval: ev, sandhi }) });
     const data = await r.json();
     if (!r.ok || data.error) { res.innerHTML = `<div class="err">${data.error||'Error'}</div>`; return; }
     data.sandhi = sandhi;
@@ -617,8 +634,10 @@ const SAMASA_PRESETS = {{ samasa_presets|tojson }};
 function loadSamasa(ix) {
   const p = SAMASA_PRESETS[ix];
   clearEls();
-  p.sentence.forEach(w => { const e = specToPreset(w); addEl(e.kind, e); });
-  setCompoundOpts(p.options);
+  const o = p.options;
+  addEl('compound', { type: o.referent_linga ? 'bahuvrihi' : (o.samasa_type || ''),
+                      referent_linga: o.referent_linga || 'pum', samahara: !!o.samahara,
+                      members: p.sentence.map(w => specToPreset(w)) });
 }
 const exBtn = (fn, i, e) => `<button class="ex-btn" onclick="${fn}(${i})">
      <span class="dev">${e.dev}</span><br><small>${e.note}</small></button>`;
@@ -633,10 +652,10 @@ document.getElementById('examples').innerHTML =
 // Convert an /api/karaka sentence spec (karaka_list / samasa_presets) into the composer's element presets.
 function specToPreset(w) {
   if ('verb' in w) return { kind: 'verb', verb: w.verb };
-  if ('word' in w && w.samasa) return { kind: 'particle', word: w.word, samasa: true, ssem: w.sem || [] };
+  if ('word' in w && w.samasa) return { kind: 'particle', word: w.word, ssem: w.sem || [] };
   if ('word' in w) return { kind: 'particle', word: w.word, psem: w.sem || [], dir: w.dir || '' };
   return { kind: 'noun', stem: w.stem, vacana: w.vacana || 1, dir: w.dir || '',
-           [w.samasa ? 'ssem' : 'sem']: w.sem || [], samasa: !!w.samasa,
+           [w.samasa ? 'ssem' : 'sem']: w.sem || [],
            vibhakti: w.vibhakti || 0, tags: w.tags || [], strI_abs: !!w.strI_abs };
 }
 

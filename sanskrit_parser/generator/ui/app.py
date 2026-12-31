@@ -1528,6 +1528,56 @@ def _apply_ekasesa(members):
             w.setTag("has_viBakti")
 
 
+COMPOUND_TYPES = ("", "bahuvrihi", "dvandva", "ekasesa")
+LINGAS = ("pum", "strI", "napum")
+
+
+def _compound(members, ctype="", referent_linga=None, samahara=False):
+    """One validated compound. ctype "" leaves the kind (tatpuruṣa, avyayībhāva …) to the
+    rules; the other kinds need the composer's intent, and a bahuvrīhi its referent's liṅga."""
+    if ctype not in COMPOUND_TYPES:
+        raise ValueError(f"Bad compound type {ctype!r}")
+    if ctype == "bahuvrihi" and referent_linga not in LINGAS:
+        raise ValueError(f"A bahuvrīhi needs a referent_linga, one of {LINGAS}")
+    if not all("stem" in m or "word" in m for m in members):
+        raise ValueError("A compound member must be a noun or a particle")
+    return {"members": [{**m, "samasa": True} for m in members], "type": ctype,
+            "referent_linga": referent_linga if ctype == "bahuvrihi" else None,
+            "samahara": bool(samahara) and ctype == "dvandva"}
+
+
+def _sentence_groups(sentence, referent_linga=None, samasa_type=None, samahara=False):
+    """The sentence as a list of groups, one per surface word: {"members": [spec, …]}, plus
+    the compound settings when it is a compound.
+
+    A compound is written {"compound": [member specs], "type", "referent_linga",
+    "samahara"}, so each has its own kind and two may stand side by side. The older flat
+    form is still read: a run of adjacent specs flagged "samasa" is one compound, and the
+    sentence-level options apply to every such run."""
+    legacy_type = "bahuvrihi" if referent_linga else (samasa_type or "")
+    groups, run = [], []
+
+    def end_run():
+        if run:
+            groups.append(_compound(run, legacy_type, referent_linga, samahara))
+            run.clear()
+
+    for spec in sentence:
+        if spec.get("samasa") and "compound" not in spec:
+            run.append(spec)
+            continue
+        end_run()
+        if "compound" in spec:
+            if len(spec["compound"]) < 2:
+                raise ValueError("A compound needs at least two members")
+            groups.append(_compound(spec["compound"], spec.get("type") or "",
+                                    spec.get("referent_linga"), spec.get("samahara")))
+        else:
+            groups.append({"members": [spec]})
+    end_run()
+    return groups
+
+
 def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
                referent_linga=None, samasa_type=None, samahara=False):
     """Build the tagged vākya, run the engine, and read back per-word kāraka/
@@ -1540,54 +1590,59 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
     so adjacent words sandhi together — but the fused output can no longer be split,
     so per-word/compound surface forms are omitted (only the derived sentence(s)).
 
+    A sentence may hold any number of compounds; see _sentence_groups for their form.
+    Known limit: with sandhi=True, neighbouring compounds of the same kind (dvandva,
+    ekaśeṣa, bahuvrīhi) come out wrong, as the engine sees no boundary between them.
+
     Returns {words, branches, fired, phon, compounds}. Raises on a bad spec.
     """
     # 1. Build [Adya, w0, avasAna, w1, avasAna, …]; record each word's index.
-    #    Compound grouping: a maximal run of consecutive specs flagged "samasa"
-    #    forms ONE compound — its members sit adjacent (no avasAna between), so
-    #    the samāsa pre-pass + main scan combine them. Every other boundary gets
-    #    an avasAna. With no samāsa specs this is the original per-word build.
-    #    In sandhi mode we drop the internal avasAnas (only a trailing one below)
-    #    so every boundary is a saMhitā juncture where inter-word sandhi applies.
+    #    A compound's members sit adjacent (no avasAna between), so the samāsa pre-pass +
+    #    main scan combine them. Every other boundary gets an avasAna. In sandhi mode we
+    #    drop the internal avasAnas (only a trailing one below) so every boundary is a
+    #    saMhitā juncture where inter-word sandhi applies.
     #    A noun flagged "strI_abs" is a live-derived feminine: the strī affix follows
     #    it as its own element (as in test_karaka.py). A bahuvrīhi with a fem referent
     #    takes the same affix after its uttara (पीताम्बर → पीताम्बरा), once only.
+    compound_groups = _sentence_groups(sentence, referent_linga, samasa_type, samahara)
+    sentence = [spec for g in compound_groups for spec in g["members"]]
     pl = [Adya]
     word_ix = []
-    uttara_ix = max((i for i, sp in enumerate(sentence) if sp.get("samasa")), default=None)
     groups = []   # list of [spec_index, …]; one entry per surface piece
-    for si, spec in enumerate(sentence):
-        word_ix.append(len(pl))
-        pl.append(_build_word(spec))
-        if ("stem" in spec and spec.get("strI_abs")) or (
-                referent_linga == "strI" and si == uttara_ix):
-            pl.append(deepcopy(strI_abs))
-        prev_same = spec.get("samasa") and si > 0 and sentence[si - 1].get("samasa")
-        (groups[-1].append(si) if prev_same else groups.append([si]))
-        next_same = (spec.get("samasa") and si + 1 < len(sentence)
-                     and sentence[si + 1].get("samasa"))
-        if not sandhi and not next_same:
+    for g in compound_groups:
+        members = []
+        groups.append([])
+        for spec in g["members"]:
+            groups[-1].append(len(word_ix))
+            word_ix.append(len(pl))
+            obj = _build_word(spec)
+            obj.spec_ix = groups[-1][-1]   # survives the pre-pass's copies and reordering
+            members.append(obj)
+            pl.append(obj)
+            if ("stem" in spec and spec.get("strI_abs")) or (
+                    g.get("referent_linga") == "strI" and spec is g["members"][-1]):
+                pl.append(deepcopy(strI_abs))
+        # Compound-type intent tags, on this compound only. Same contract as the CLI.
+        if g.get("type") == "bahuvrihi":
+            _apply_bahuvrihi(members, g["referent_linga"])
+        elif g.get("type") == "dvandva":
+            _apply_dvandva(members, g["samahara"])
+        elif g.get("type") == "ekasesa":
+            _apply_ekasesa(members)
+        if not sandhi:
             pl.append(avasAna)
     if sandhi:
         pl.append(avasAna)
-    # Compound-type intent tags. Same contract as the CLI.
-    if referent_linga or samasa_type in ("dvandva", "ekasesa"):
-        members = [o for o in pl if getattr(o, "hasTag", None)
-                   and o.hasTag("samAsa_vivakza") and o.hasTag("prAtipadika")]
-        if referent_linga:
-            if members:
-                _apply_bahuvrihi(members, referent_linga)
-        elif samasa_type == "dvandva":
-            _apply_dvandva(members, samahara)
-        elif samasa_type == "ekasesa":
-            _apply_ekasesa(members)
     p = AntarangaPrakriya(sutra_list, PrakriyaVakya(pl), capture_eval=want_eval)
     p.execute()
 
     # 2. Aggregate the pre-pass log by word index, unioning across vibhāṣā
-    #    branches (exactly as test_karaka.py does).
+    #    branches (exactly as test_karaka.py does). The samāsa entries are left out: they
+    #    are indexed AFTER sup insertion, so they would land on some other word.
     agg = {}
     for e in p.karaka_log:
+        if e.get("samasa"):
+            continue
         a = agg.setdefault(e["index"], {"tags": set(), "fired": set()})
         a["tags"].update(e["tags"])
         a["fired"].update(e["fired"])
@@ -1623,32 +1678,14 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
                     "avyayIBAva", "bahuvrIhi", "dvigu",
                     "tatpuruza", "karmaDAraya", "dvandva", "ekaSeza_Sizyate")
 
-    # Per-spec samāsa role tags: read from the final pre-pass branch by member
-    # order (the samāsa pre-pass logs POST-sup-insertion indices, which don't
-    # line up with word_ix, so karaka_log is unreliable for the role tags). The
-    # k-th prātipadika member in the branch is the k-th non-verb spec.
+    # Per-spec samāsa role tags, read off the member objects of the first pre-pass branch.
+    # An ekaśeṣa's elided members are gone from it, so they get none.
     samasa_by_spec = {}
-    if any(sp.get("samasa") for sp in sentence):
-        branch = (getattr(p, "_karaka_branches", None) or [None])[0]
-        if branch is not None:
-            # A declining compound (tatpuruṣa) nests its members into a sub-list
-            # (_nest_samasa_members → one samasta_pada), so flatten one level
-            # before scanning for member objects (avyayībhāva stays flat).
-            flat = []
-            for o in branch:
-                flat.extend(o if isinstance(o, list) else [o])
-            members = [o for o in flat
-                       if getattr(o, "hasTag", None) and o.canonical()
-                       and o.hasTag("prAtipadika") and not o.hasTag("sup")
-                       and not o.hasTag("tiNanta")]
-            # An ekaśeṣa's elided members are gone from the branch; its survivor is
-            # always the last member (samasa_completion_plan.md E0/E1).
-            non_verb = [i for i, sp in enumerate(sentence) if "verb" not in sp
-                        and not (samasa_type == "ekasesa" and sp.get("samasa") and i != uttara_ix)]
-            for k, si in enumerate(non_verb):
-                if k < len(members):
-                    samasa_by_spec[si] = sorted(
-                        t for t in members[k].tags if t in _SAMASA_ROLE)
+    for o in p._karaka_branches[0]:
+        # A declining compound nests its members into a sub-list (_nest_samasa_members).
+        for m in (o if isinstance(o, list) else [o]):
+            if hasattr(m, "spec_ix"):
+                samasa_by_spec[m.spec_ix] = sorted(t for t in m.tags if t in _SAMASA_ROLE)
 
     # 4. Per-word view.
     words_out = []
@@ -1658,8 +1695,7 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
         vibhaktis = sorted(
             (t for t in entry["tags"] if t.startswith("viBakti_") and t[8:].isdigit()),
             key=lambda t: int(t[8:]))
-        samasa = samasa_by_spec.get(
-            i, sorted(t for t in entry["tags"] if t in _SAMASA_ROLE))
+        samasa = samasa_by_spec.get(i, [])
         words_out.append({
             "input":   _spec_label(spec, enc),
             "kind":    "verb" if "verb" in spec else ("particle" if "word" in spec else "noun"),
@@ -1946,11 +1982,11 @@ def api_karaka():
     want_tags = bool(body.get("tags", False))
     want_eval = bool(body.get("eval", False))
     want_sandhi = bool(body.get("sandhi", False))
-    # Bahuvrīhi: an exocentric compound declining in this external referent's liṅga.
+    # Compound settings belong to each {"compound": …} item of the sentence. These
+    # sentence-level ones serve the older flat form (see _sentence_groups).
     referent_linga = body.get("referent_linga") or None
-    if referent_linga not in (None, "pum", "strI", "napum"):
+    if referent_linga not in (None, *LINGAS):
         return jsonify({"error": f"Bad referent_linga {referent_linga!r}"}), 400
-    # Dvandva / ekaśeṣa composition (samasa_completion_plan.md); samahara → aggregate.
     samasa_type = body.get("samasa_type") or None
     if samasa_type not in (None, "dvandva", "ekasesa"):
         return jsonify({"error": f"Bad samasa_type {samasa_type!r}"}), 400
@@ -1965,7 +2001,7 @@ def api_karaka():
                             sandhi=want_sandhi, referent_linga=referent_linga,
                             samasa_type=samasa_type, samahara=samahara)
     except (KeyError, ValueError) as exc:
-        return jsonify({"error": f"Sentence error: {exc}"}), 400
+        return jsonify({"error": f"Sentence error: {exc.args[0] if exc.args else exc}"}), 400
     except Exception as exc:  # noqa: BLE001
         return jsonify({"error": str(exc)}), 500
 

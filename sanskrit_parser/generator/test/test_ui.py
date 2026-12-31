@@ -132,3 +132,54 @@ def test_evaluation_explains_every_step(client, dev):
         assert any(not c["result"] for r in failed for c in r["condition_detail"])
         for other in s["also"]:
             assert any(other["aps"] in (t["s1"], t["s2"]) for t in s["eval"]["priority_trace"])
+
+
+# ── Several compounds in one sentence ─────────────────────────────────────────────────
+
+def _compound(dev, **over):
+    """A preset as a {"compound": …} sentence item, the form the composer sends."""
+    p = next(p for p in SAMASA_PRESETS if p["dev"] == dev)
+    o = p["options"]
+    return {"compound": p["sentence"], "samahara": o.get("samahara", False),
+            "type": "bahuvrihi" if "referent_linga" in o else o.get("samasa_type", ""),
+            "referent_linga": o.get("referent_linga"), **over}
+
+
+@pytest.mark.parametrize("preset", SAMASA_PRESETS,
+                         ids=[f"{p['group']}-{p['dev']}" for p in SAMASA_PRESETS])
+def test_preset_as_compound_item(client, preset):
+    d = _derive(client, [_compound(preset["dev"])])
+    assert [set(c["surface"]) for c in d["compounds"]] == [set(preset["expect"])]
+
+
+def test_compounds_of_different_kinds_in_one_sentence(client):
+    devs = ["हरिहरौ", "महाराजः", "पीताम्बरा", "रामौ", "हंसौ", "वाक्त्वचम्"]
+    d = _derive(client, [_compound(dev) for dev in devs[:3]] + [{"verb": "gataH"}]
+                + [_compound(dev) for dev in devs[3:]])
+    assert [c["surface"] for c in d["compounds"]] == [[dev] for dev in devs]
+    assert [c["type"] for c in d["compounds"]] == [
+        ["dvandva"], ["karmaDAraya", "tatpuruza"], ["bahuvrIhi"],
+        ["ekaSeza_Sizyate"], ["ekaSeza_Sizyate"], ["dvandva"]]
+    assert d["branches"] == ["हरिहरौ महाराजः पीताम्बरा गतः रामौ हंसौ वाक्त्वचम्"]
+
+
+def test_neighbouring_compounds_of_one_kind_stay_apart(client):
+    d = _derive(client, [_compound("हरिहरौ"), _compound("हरिहरौ")])
+    assert d["branches"] == ["हरिहरौ हरिहरौ"]
+
+
+def test_roles_follow_reordered_members(client):
+    """2.2.32 puts hari first, though it was entered last: it is the pūrvapada."""
+    d = _derive(client, [_compound("हरिहरौ")], encoding="slp1")
+    assert {w["input"]: "samAsaPurva" in w["samasa"] for w in d["words"]} == {"hara": False, "hari": True}
+
+
+@pytest.mark.parametrize("item", [
+    {"compound": [{"stem": "rAma"}]},
+    {"compound": [{"stem": "rAma"}, {"verb": "gataH"}]},
+    _compound("रामौ", type="nonesuch"),
+    _compound("पीताम्बरः", referent_linga=None)],
+    ids=["one member", "verb member", "bad type", "bahuvrihi without referent"])
+def test_bad_compound_is_rejected(client, item):
+    r = client.post("/api/karaka", json={"sentence": [item]})
+    assert r.status_code == 400 and "Sentence error" in r.get_json()["error"]
