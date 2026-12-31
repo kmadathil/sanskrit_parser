@@ -917,43 +917,11 @@ class AntarangaPrakriya(PrakriyaBase):
                 lp.deleteTag("pUrvanipAta")
             return False
         rp.deleteTag("pUrvanipAta")
-        # Bahuvrīhi anyapadārtha lock follows the reorder. The referent gender/case/number
-        # live on the UTTARA (join_objects propagates the last member's liṅga). A pūrva-nipāta
-        # moves a different member to the front, so the OLD uttara (rp) becomes a pūrva (its
-        # sup luks) and the OLD pūrva (lp) becomes the new uttara — the lock must move with the
-        # role. Without this, कृत्य+कृत reordered by 2.2.36 declines in कृत्य's native gender
-        # (कृतकृत्यम्) instead of the masc referent's (कृतकृत्यः). No-op for dvandva (no lock).
+        # What belongs to the COMPOUND sits on its last member, so when that member is moved
+        # to the front it has to be handed to the member that is last now (lp).
         lp = inputs[a]
-        # Gate on ?referent_* — the COMPOSER-supplied anyapadārtha marker, present now in
-        # SWEEP 1. (?samasa_liNga_locked is set later, by the B0 referent rule in the
-        # fixpoint, so it is not yet available here.)
-        if _isScalar(lp) and any(t.startswith("referent_") for t in rp.tags):
-            _MOVE = ("samasa_liNga_locked", "pum", "strI", "napum", "uttara_strI")
-            # VYADHIKARAṆA guard: if the demoted member carries a non-prathamā VIGRAHA case
-            # (a saptamī pūrva — कण्ठे कालो यस्य, SK898/2.2.35 arm B), that case is the member's
-            # own and must SURVIVE the demotion, since SK967/6.3.9's aluk then retains it
-            # (कण्ठेकालः). Only the samānādhikaraṇa case (both members prathamā) may have its
-            # viBakti rewritten. Without this the forced viBakti_1 below stripped कण्ठे's
-            # saptamī and 6.3.9 could no longer fire → कण्ठकालः.
-            vyadhikarana = any(t.startswith("viBakti_") and t != "viBakti_1"
-                               for t in rp.tags)
-            _mv = _MOVE if vyadhikarana else _MOVE + ("__case__",)
-            for t in list(lp.tags):
-                if t in ("pum", "strI", "napum") or t.startswith("referent_") or (
-                        not vyadhikarana and t.startswith(("viBakti_", "vacana_"))):
-                    lp.deleteTag(t)
-            for t in list(rp.tags):
-                move = t in _mv or t.startswith("referent_") or (
-                    t.startswith("vacana_")) or (
-                    not vyadhikarana and t.startswith("viBakti_"))
-                if move:
-                    lp.setTag(t)
-                    if not (vyadhikarana and t.startswith("viBakti_")):
-                        rp.deleteTag(t)
-            if vyadhikarana:
-                lp.setTag("viBakti_1")   # the promoted member is the prathamā one
-            else:
-                rp.setTag("viBakti_1")   # old uttara → pūrva, prathamā vigraha, sup luks
+        if _isScalar(lp):
+            self._hand_over_compound_end(rp, lp)
         # Collect member b's trailing pratyayas. Its inserted SUP travels with it (the
         # vyadhikaraṇa कण्ठे must keep its saptamī sup), but the referent's strI_abs does NOT:
         # that is the COMPOUND's feminine marker (the ṭāp/ṅīp feminising the whole a-stem
@@ -979,6 +947,62 @@ class AntarangaPrakriya(PrakriyaBase):
             moved.insert(len(unit_b) + 1, strI_el)
         inputs.v[a:b_end] = moved
         return True
+
+    @staticmethod
+    def _hand_over_compound_end(old, new):
+        """Pūrva-nipāta has made `new` the compound's last member in place of `old`: give it
+        what belongs to the compound as a whole.
+
+        * Case: it came from the compound's role in the sentence (SK537 / 2.3.2 …) or from the
+          composer. `old`, now a pūrva, falls back to the prathamā of the vigraha, which the
+          formation rules (SK901 / 2.2.29, SK830 / 2.2.24) look for.
+        * Number: the two members exchange theirs. Not in a dvandva, whose members each keep
+          their own and whose number is derived from them (1.4.21, 1.4.22).
+        * ?samAhAra, and a bahuvrīhi's referent liṅga. ?referent_* is the composer's marker for
+          it, present already in SWEEP 1 (SK830 / 2.2.24 sets ?samasa_liNga_locked later).
+          Without it कृत्य + कृत declines in कृत्य's own gender: कृतकृत्यम् for कृतकृत्यः.
+
+        The sups are already in place, hence ?swap_viBakti: _swap_sups replaces `new`'s.
+
+        VYADHIKARAṆA exception: in कण्ठे कालो यस्य (SK898 / 2.2.35 arm B) the saptamī is the
+        moved member's OWN, and SK967 / 6.3.9 keeps it (कण्ठेकालः). Only ?vyaDikaraRa says so;
+        the case alone cannot, since a compound may itself be in the saptamī."""
+        def _numbered(o, prefix):
+            return next((t for t in o.tags
+                         if t.startswith(prefix) and t[len(prefix):].isdigit()), None)
+
+        def _retag(o, prefix, tag):
+            had = _numbered(o, prefix)
+            if tag and tag != had:
+                if had:
+                    o.deleteTag(had)
+                o.setTag(tag)
+
+        case, new_case = _numbered(old, "viBakti_"), _numbered(new, "viBakti_")
+        vacana, new_vacana = _numbered(old, "vacana_"), _numbered(new, "vacana_")
+        if old.hasTag("vyaDikaraRa") and case != "viBakti_1":
+            case = new_case or "viBakti_1"      # old keeps its own
+        elif case:
+            _retag(old, "viBakti_", "viBakti_1")
+        if old.hasTag("dvandva_vivakza"):
+            vacana = new_vacana
+        else:
+            _retag(old, "vacana_", new_vacana)
+        _retag(new, "viBakti_", case)
+        _retag(new, "vacana_", vacana)
+        if (case, vacana) != (new_case, new_vacana):
+            new.setTag("swap_viBakti")
+
+        moved = {"samAhAra"} & set(old.tags)
+        if any(t.startswith("referent_") for t in old.tags):
+            liNga = ("pum", "strI", "napum")
+            for t in [t for t in new.tags if t in liNga]:
+                new.deleteTag(t)
+            moved |= {t for t in old.tags if t in (*liNga, "uttara_strI")
+                      or t.startswith("referent_")}
+        for t in moved:
+            old.deleteTag(t)
+            new.setTag(t)
 
     def _nest_samasa_members(self, inputs):
         """Wrap each contiguous compound-member span (the members + their inserted

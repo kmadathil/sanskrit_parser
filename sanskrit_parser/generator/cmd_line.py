@@ -51,6 +51,16 @@ def run_pp(s, prakriya, sutra_list, verbose=False, tag_display=False):
     return o
 
 
+def _default_vigraha_case(words):
+    """Prathamā for each --samasa member with no case of its own, except the last: its case
+    is the compound's, which the kāraka rules assign (SK532 / 2.3.46 prathamā if it has no
+    role)."""
+    for w in words[:-1]:
+        if not w.hasTag("has_viBakti"):
+            w.setTag("viBakti_1")
+            w.setTag("has_viBakti")
+
+
 # Kāraka sentence: assemble tagged participant nouns + verb/particle padas
 # (built by the -k/-w options) into one input list and run the engine. The
 # AntarangaPrakriya pre-pass assigns kāraka/vibhakti tags and inserts sups.
@@ -58,15 +68,13 @@ def prepare_bahuvrihi(words, referent_linga):
     """Tag the --samasa members as a BAHUVRĪHI (bahuvrihi_plan.md B0). The exocentric
     compound declines in an EXTERNAL referent's liṅga (anyapadārtha, SK830/2.2.24), not
     the uttara's. Marks every member ?bahuvrIhi_vivakza (the intent SK830/2.2.28/2.2.26
-    gate on) + a default prathamā vigraha viBakti_1; sets the referent liṅga on the
+    gate on) + a default prathamā on each but the last; sets the referent liṅga on the
     uttara (last member), preserving its vigraha femininity as ?uttara_strI (needed by
     the B1 puṁvadbhāva). A strī referent appends strI_abs (ṭāp) so an a-stem uttara
     feminises (पीताम्बर → पीताम्बरा). Returns the (possibly strI_abs-extended) word list."""
     for w in words:
         w.setTag("bahuvrIhi_vivakza")
-        if not w.hasTag("has_viBakti"):
-            w.setTag("viBakti_1")
-            w.setTag("has_viBakti")
+    _default_vigraha_case(words)
     uttara = words[-1]
     if uttara.hasTag("strI"):
         uttara.setTag("uttara_strI")
@@ -84,14 +92,12 @@ def prepare_dvandva(words, samahara=False):
     """Tag the --samasa members as a DVANDVA (samasa_completion_plan.md D0/D1). The
     itaretara dvandva's vacana is DERIVED — the sum of the members (धव + खदिर → द्विवचन
     धवखदिरौ; three → बहुवचन). Marks each member ?dvandva_vivakza + a default prathamā
-    vigraha viBakti_1. With samahara=True it is a समाहार (aggregate): 2.4.17 स नपुंसकम्
+    on each but the last. With samahara=True it is a समाहार (aggregate): 2.4.17 स नपुंसकम्
     makes it napuṁsaka ekavacana (वाक् च त्वक् च = वाक्त्वचम्); ?samAhAra is set on the
     uttara (as the composer supplies it for a heterogeneous pair)."""
     for w in words:
         w.setTag("dvandva_vivakza")
-        if not w.hasTag("has_viBakti"):
-            w.setTag("viBakti_1")
-            w.setTag("has_viBakti")
+    _default_vigraha_case(words)
     if samahara:
         words[-1].setTag("samAhAra")
     return words
@@ -101,12 +107,10 @@ def prepare_ekasesa(words):
     """Tag the --samasa members as an EKAŚEṢA (samasa_completion_plan.md E0). Several
     sarūpa (same-form) padas in one vibhakti collapse to a SINGLE surviving pada, which
     takes the summed vacana (राम + राम → रामौ; three → रामाः). Marks each member
-    ?ekaSeza_vivakza + a default prathamā viBakti_1."""
+    ?ekaSeza_vivakza + a default prathamā on each but the last."""
     for w in words:
         w.setTag("ekaSeza_vivakza")
-        if not w.hasTag("has_viBakti"):
-            w.setTag("viBakti_1")
-            w.setTag("has_viBakti")
+    _default_vigraha_case(words)
     return words
 
 

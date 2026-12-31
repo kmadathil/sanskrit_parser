@@ -1481,18 +1481,25 @@ def _collect_phon_steps(prakriya, enc, want_tags, want_eval, section=None):
     return steps
 
 
+def _default_vigraha_case(members):
+    """Prathamā for each member with no case of its own, except the last: its case is the
+    compound's, which the kāraka rules assign (SK532 / 2.3.46 prathamā if it has no role)."""
+    for w in members[:-1]:
+        if not w.hasTag("has_viBakti"):
+            w.setTag("viBakti_1")
+            w.setTag("has_viBakti")
+
+
 def _apply_bahuvrihi(members, referent_linga):
     """Tag built samāsa members as a BAHUVRĪHI (bahuvrihi_plan.md B0) — the exocentric
     compound declines in an EXTERNAL referent's liṅga (anyapadārtha, SK830/2.2.24), not
     the uttara's. Same tag contract as cmd_line.prepare_bahuvrihi: ?bahuvrIhi_vivakza +
-    a default prathamā viBakti_1 on each member, the referent liṅga on the uttara (last
+    a default prathamā on each member but the last, the referent liṅga on the uttara (last
     member; its native ?strI preserved as ?uttara_strI for the B1 puṁvadbhāva). For a
     fem referent run_karaka has already placed strI_abs (ṭāp) after the uttara."""
     for w in members:
         w.setTag("bahuvrIhi_vivakza")
-        if not w.hasTag("has_viBakti"):
-            w.setTag("viBakti_1")
-            w.setTag("has_viBakti")
+    _default_vigraha_case(members)
     uttara = members[-1]
     if uttara.hasTag("strI"):
         uttara.setTag("uttara_strI")
@@ -1505,14 +1512,12 @@ def _apply_bahuvrihi(members, referent_linga):
 
 def _apply_dvandva(members, samahara=False):
     """Tag built samāsa members as a DVANDVA (samasa_completion_plan.md D0/D1). Same
-    contract as cmd_line.prepare_dvandva: ?dvandva_vivakza + a default prathamā viBakti_1
-    on each member; the itaretara vacana is DERIVED from the member count. samahara=True →
+    contract as cmd_line.prepare_dvandva: ?dvandva_vivakza + a default prathamā on each
+    member but the last; the itaretara vacana is DERIVED from the member count. samahara=True →
     a समाहार (napuṁsaka ekavacana, 2.4.17), tagged ?samAhAra on the uttara."""
     for w in members:
         w.setTag("dvandva_vivakza")
-        if not w.hasTag("has_viBakti"):
-            w.setTag("viBakti_1")
-            w.setTag("has_viBakti")
+    _default_vigraha_case(members)
     if samahara and members:
         members[-1].setTag("samAhAra")
 
@@ -1520,12 +1525,10 @@ def _apply_dvandva(members, samahara=False):
 def _apply_ekasesa(members):
     """Tag built samāsa members as an EKAŚEṢA (samasa_completion_plan.md E0) — several
     sarūpa padas collapse to one, in the summed vacana. Same contract as
-    cmd_line.prepare_ekasesa: ?ekaSeza_vivakza + a default prathamā viBakti_1."""
+    cmd_line.prepare_ekasesa: ?ekaSeza_vivakza + a default prathamā on each but the last."""
     for w in members:
         w.setTag("ekaSeza_vivakza")
-        if not w.hasTag("has_viBakti"):
-            w.setTag("viBakti_1")
-            w.setTag("has_viBakti")
+    _default_vigraha_case(members)
 
 
 COMPOUND_TYPES = ("", "bahuvrihi", "dvandva", "ekasesa")

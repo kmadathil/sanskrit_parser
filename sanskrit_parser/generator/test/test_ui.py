@@ -94,7 +94,9 @@ def test_fired_karaka_steps_name_their_object_and_effect(client):
 
 def test_fired_samasa_steps_are_in_firing_order(client):
     d = _preset(client, "हरिहरौ")
-    first, second = d["fired"][:2]
+    # hari, entered last, has no case of its own: SK532 / 2.3.46 gives the compound prathamā
+    assert (d["fired"][0]["aps"], d["fired"][0]["from"]) == ("2.3.46", "hari")
+    first, second = d["fired"][1:3]
     # pūrva-nipāta reorders the members before the compound is formed
     assert (first["aps"], first["from"], first["to"]) == ("2.2.32", "hara | hari", "hari | hara")
     assert second["aps"] == "2.2.29"
@@ -166,6 +168,26 @@ def test_compounds_of_different_kinds_in_one_sentence(client):
 def test_neighbouring_compounds_of_one_kind_stay_apart(client):
     d = _derive(client, [_compound("हरिहरौ"), _compound("हरिहरौ")])
     assert d["branches"] == ["हरिहरौ हरिहरौ"]
+
+
+@pytest.mark.parametrize("dev,karman,karana", [
+    ("राजपुरुषः", "राजपुरुषम्", "राजपुरुषेण"),
+    ("पीताम्बरः", "पीताम्बरम्", "पीताम्बरेण"),
+    ("पीताम्बरा", "पीताम्बराम्", "पीताम्बरया"),
+    ("बहुयशस्कः", "बहुयशस्कम्", "बहुयशस्केन"),
+    ("बहुकुमारीकः", "बहुकुमारीकम्", "बहुकुमारीकेण"),
+    ("स्त्रीप्रमाणः", "स्त्रीप्रमाणम्", "स्त्रीप्रमाणेन"),
+    ("धवखदिरौ", "धवखदिरौ", "धवखदिराभ्याम्"),
+    ("हरिहरौ", "हरिहरौ", "हरिहराभ्याम्"),
+    ("वाक्त्वचम्", "वाक्त्वचम्", "वाक्त्वचेन"),
+    ("रामाः", "रामान्", "रामैः")])
+def test_kaaraka_role_sets_the_case_of_a_compound(client, dev, karman, karana):
+    for sem, want in (("Ipsitatama", karman), ("sADakatama", karana)):
+        c = _compound(dev)
+        *rest, last = c["compound"]
+        c["compound"] = [*rest, {**last, "sem": [f"semantic_{sem}"]}]
+        d = _derive(client, [c, {"verb": "Bajati"}])
+        assert d["compounds"][0]["surface"] == [want]
 
 
 def test_roles_follow_reordered_members(client):

@@ -16,7 +16,8 @@ Each entry:
 
 
 def _n(stem, vibhakti=0, **kw):
-    """A noun member; vibhakti is its vigraha vibhakti (0 = leave to the engine)."""
+    """A noun member; vibhakti is its vigraha vibhakti (0 = leave to the engine).
+    Leave the last member at 0, or the compound cannot take the case of a kāraka role."""
     spec = {"stem": stem, "vacana": 1, "samasa": True, **kw}
     if vibhakti:
         spec["vibhakti"] = vibhakti
@@ -80,15 +81,15 @@ SAMASA_PRESETS = [
        [_n("pra", sem=["semantic_1"]), _n("AcArya")]),
 
     _p(_BAH, "पीताम्बरः", "SK830 / 2.2.24 — masculine referent",
-       [_n("pIta", 1), _n("ambara", 1)], referent_linga="pum"),
+       [_n("pIta", 1), _n("ambara")], referent_linga="pum"),
     _p(_BAH, "पीताम्बरा", "SK830 / 2.2.24 — feminine referent",
-       [_n("pIta", 1), _n("ambara", 1)], referent_linga="strI"),
+       [_n("pIta", 1), _n("ambara")], referent_linga="strI"),
     _p(_BAH, "बहुयशस्कः", "SK891 / 5.4.154 — optional kap, chosen here",
-       [_n("bahu", 1), _n("yaSas", 1, tags=["kap_vivakzA"])], referent_linga="pum"),
+       [_n("bahu", 1), _n("yaSas", tags=["kap_vivakzA"])], referent_linga="pum"),
     _p(_BAH, "बहुकुमारीकः", "SK833 / 5.4.153 — kap after a derived feminine",
-       [_n("bahu", 1), _n("kumAra", 1, strI_abs=True)], referent_linga="pum"),
+       [_n("bahu", 1), _n("kumAra", strI_abs=True)], referent_linga="pum"),
     _p(_BAH, "स्त्रीप्रमाणः", "SK832 / 5.4.116 — strī + pramāṇī",
-       [_n("strI", 1), _n("pramARI", 1)], referent_linga="pum"),
+       [_n("strI", 1), _n("pramARI")], referent_linga="pum"),
 
     _p(_DVA, "धवखदिरौ", "SK901 / 2.2.29 — itaretara, two members",
        [_n("Dava"), _n("Kadira")], samasa_type="dvandva"),

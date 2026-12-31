@@ -62,6 +62,8 @@ member is flagged: `?samAsa_vivakza` (the user wants a compound), `?ekaSeza_viva
 
 1. **Sweep 1: member order** (`_purvanipata_sweep`, `_commit_purvanipata`). Runs only the
    rules marked `purvanipata: true` and physically moves the winning member to the front.
+   If that was the last member, the compound's own case, number and referent gender go to the
+   new last member (`_hand_over_compound_end`): हर + हरि in the tṛtīyā → हरिहराभ्याम्.
 2. **Sweep 2: formation** (`_samasa_window_fixpoint`). Runs the other −1 rules on each
    (pūrva | uttara) pair until none applies. They assign the compound type and roles
    (`?samAsaPurva`, `?samAsa`, `?upasarjana`) and mark what the next steps should do.
@@ -208,7 +210,7 @@ To recheck a range, from the repo root:
 
 Run the tests from `sanskrit_parser/generator/test`, with `PYTHONPATH` set to the repo root.
 
-**All samāsa tests** (438 tests, about 30 s):
+**All samāsa tests** (465 tests, about 30 s):
 
 ```bash
 cd /Users/karthik/personal_projects/sanskrit_parser/sanskrit_parser/generator/test && PYTHONPATH=/Users/karthik/personal_projects/sanskrit_parser /Users/karthik/venvs/sanskrit/bin/pytest -n 8 --dist worksteal test_samasa_*.py test_ekasesa.py
@@ -235,6 +237,7 @@ cd /Users/karthik/personal_projects/sanskrit_parser/sanskrit_parser/generator/te
 | [test_samasa_dvandva.py](test/test_samasa_dvandva.py) | 31 | `samasa_dv_tests` |
 | [test_ekasesa.py](test/test_ekasesa.py) | 15 | `ekasesa_tests` |
 | [test_samasa_asraya.py](test/test_samasa_asraya.py) | 140 | `samasa_asraya_tests` |
+| [test_samasa_vakya.py](test/test_samasa_vakya.py) | 27 | in the file: compounds with a kāraka role in a sentence |
 | [test_stri_advisory.py](test/test_stri_advisory.py) | 20 | the hint matches the affix really chosen |
 | [test_stri_advisory_taddhita.py](test/test_stri_advisory_taddhita.py) | 33 | the same, after a taddhita |
 | [test_stri_rule_audit.py](test/test_stri_rule_audit.py) | 2 | which feminine rules can be advised early |
@@ -285,6 +288,7 @@ Aṣṭādhyāyī id in the label.
 | [ni_ap_derivation_plan.md](ni_ap_derivation_plan.md) | Deriving feminines instead of storing them |
 | [word_formation_ordering_plan.md](word_formation_ordering_plan.md) | The advisory pass; status of each feminine stem |
 | [karaka_plan.md](karaka_plan.md) | The kāraka pre-pass that samāsa builds on |
+| [compound_sentence_plan.md](compound_sentence_plan.md) | Compounds inside sentences: kāraka roles (done), neighbours under sandhi, anusvāra |
 
 ---
 
@@ -319,7 +323,8 @@ sg() { (cd /Users/karthik/personal_projects/sanskrit_parser && PYTHONPATH=$PWD /
 | Dvigu, full table | `sg -t tri -D loka -p strI_abs --vibhakti` | त्रिलोकी … |
 
 **Reading a member:** `-k <stem> <vacana> [vN] [sense] ['?tag']`, with stems in SLP1. `vN` is
-the vigraha case, or on the last member the compound's own case. `-w` is for particles.
+the vigraha case, or on the last member the compound's own case. Leave it out there to let
+the kāraka rules decide: prathamā, or the case of the member's role. `-w` is for particles.
 
 **Things to watch for**
 
@@ -345,8 +350,8 @@ There are 42 examples in nine groups, covering every prakaraṇa above.
 
 **To build your own:**
 
-1. Add each member with *+ Noun* or *+ Particle* and tick **samāsa member** on it.
-   Neighbouring members form one compound.
+1. Press *+ Compound*, then add its members with *+ Noun member* or *+ Particle member*.
+   Each compound is its own card, so a sentence can hold several.
 2. Set the controls for the kind you want:
 
 | Kind | Controls |
@@ -362,7 +367,9 @@ There are 42 examples in nine groups, covering every prakaraṇa above.
 | Aluk, samāsānta, samāsāśraya | As for the underlying compound, plus any property the sūtra needs |
 | Feminine member | Tick **+ strī** on the base |
 
-3. Press *Derive*. The **समासः** card names the compound type. If no type is shown, no
+3. To use the compound in a sentence, tick its role (such as `Ipsitatama`) under *semantic
+   primitives* on the **last** member, leave that member's vibhakti to the engine, and add a verb.
+4. Press *Derive*. The **समासः** card names the compound type. If no type is shown, no
    compound was formed. The two *show …* checkboxes add tags and rule evaluation to the trace.
 
 To add an example, edit [ui/samasa_presets.py](ui/samasa_presets.py). `test_ui.py` picks it
