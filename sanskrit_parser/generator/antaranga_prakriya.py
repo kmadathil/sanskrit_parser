@@ -706,7 +706,8 @@ class AntarangaPrakriya(PrakriyaBase):
         reorder (2.2.30 deferred — in avyayībhāva the avyaya is already pūrva).
 
         A compound candidate is a maximal run of adjacent member prātipadikas
-        (their inserted sups skipped) NOT separated by an avasAna, flagged for
+        (their inserted sups skipped) NOT separated by an avasAna and of the same
+        ?samAsa_gaRa_<n> group if they carry one (_same_compound), flagged for
         samāsa — either ?samAsa_vivakza (user intent; the vibhāṣā block ≥ SK665)
         or a samāsa sense a nitya rule keys on (≤ SK664). Skip-guard: no-op
         unless some -1 rule exists AND a candidate run is present. Operates on
@@ -731,6 +732,16 @@ class AntarangaPrakriya(PrakriyaBase):
                 and not o.hasTag("sup") and not o.hasTag("pratyaya")
                 and not o.hasTag("avasAna") and not o.hasTag("Adya")
                 and not o.hasTag("tiNanta"))
+
+    @staticmethod
+    def _same_compound(a, b):
+        """Whether members `a` and `b` may combine. ?samAsa_gaRa_<n> (supplied as input, one
+        n per compound) names the compound a member belongs to, which is the only boundary
+        there is when no avasAna separates two words (sandhi between them). Tagged and
+        untagged never combine (राजपुरुषस्य + पुत्रः); two untagged ones may."""
+        def _group(o):
+            return next((t for t in o.tags if t.startswith("samAsa_gaRa_")), None)
+        return _group(a) == _group(b)
 
     def _samasa_prepass_branch(self, inputs):
         def _flagged(o):
@@ -779,7 +790,7 @@ class AntarangaPrakriya(PrakriyaBase):
         # rule forks, so thread a list of branches through the member-pair loop.
         branches = [inputs]
         for a, b in zip(members, members[1:]):
-            if _avasana_between(a, b):
+            if _avasana_between(a, b) or not self._same_compound(inputs[a], inputs[b]):
                 continue
             if not (_flagged(inputs[a]) or _flagged(inputs[b])):
                 continue
@@ -857,7 +868,8 @@ class AntarangaPrakriya(PrakriyaBase):
             # the next member to the right, no avasāna between
             b = next((j for j in range(i + 1, len(inputs))
                       if self._is_samasa_member(inputs[j])), None)
-            if b is None or _avasana_between(i, b):
+            if (b is None or _avasana_between(i, b)
+                    or not self._same_compound(inputs[i], inputs[b])):
                 i += 1
                 continue
             if not (_flagged(inputs[i]) or _flagged(inputs[b])):
@@ -1022,7 +1034,8 @@ class AntarangaPrakriya(PrakriyaBase):
         A span starts at a member (?samAsaPurva / ?samAsa) and greedily extends
         over following sups and further members; it is wrapped only if it holds
         >1 element (a lone member with no sup is left as-is). Non-member padas,
-        Adya and avasAna stay at the top level and bound the spans."""
+        Adya and avasAna stay at the top level and bound the spans, as does a member
+        of another compound (_same_compound)."""
         def _is_member(o):
             return (_isScalar(o) and self._is_samasa_member(o)
                     and (o.hasTag("samAsaPurva") or o.hasTag("samAsa")))
@@ -1035,7 +1048,9 @@ class AntarangaPrakriya(PrakriyaBase):
                 # samāsānta affix (the wac tadDita inserted by _insert_samasanta,
                 # e.g. उपराज+अ → उपराजम्) — so the whole compound is one sub-list.
                 while j < len(inputs) and _isScalar(inputs[j]) and (
-                        inputs[j].hasTag("pratyaya") or _is_member(inputs[j])):
+                        inputs[j].hasTag("pratyaya")
+                        or (_is_member(inputs[j])
+                            and self._same_compound(inputs[i], inputs[j]))):
                     j += 1
                 if j - i > 1:
                     span = [inputs[k] for k in range(i, j)]

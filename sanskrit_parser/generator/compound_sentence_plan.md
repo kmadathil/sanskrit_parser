@@ -1,6 +1,6 @@
 # Compounds inside sentences: plan
 
-Status: **phase K done, V and N planned** (2026-12-31).
+Status: **phases K and V done, N planned** (2026-12-31).
 
 A compound derived on its own is correct. Three things go wrong when it sits in a sentence:
 
@@ -73,7 +73,19 @@ Use karaṇa wherever the dual is involved: prathamā and dvitīyā look the sam
 - The `prepare_*` functions: the last member has no `has_viBakti`; an explicit `vN` is kept.
 - Update `test_fired_samasa_steps_are_in_firing_order`: 2.3.46 now comes before 2.2.32.
 
-## Phase V: compound boundaries under sandhi
+## Phase V: compound boundaries under sandhi (DONE)
+
+As built, it follows the plan. Two details the plan left open:
+
+- A tagged member and an untagged one do **not** match; only two untagged ones do. That is what
+  keeps पुत्रः out of राजपुरुषस्य.
+- In `--compound`, a `strI_abs` belongs to the member before it, so बहुकुमारीकः works there
+  though it does not under `--samasa`. The words of a `--compound` stay together without `--sandhi`.
+
+Seen on the way, not part of this plan: SK125 / 8.4.59 also gives an optional `r~r` for a final म्
+before र् (हरिम् + रामः → `harir~rAmaH`), though र् has no nasal counterpart.
+
+The plan as written:
 
 **Cause.** The samāsa pre-pass pairs every two adjacent members unless an `avasAna` separates them.
 With sandhi there is none. It also takes in an ordinary noun after a genitive compound:
@@ -82,7 +94,7 @@ With sandhi there is none. It also takes in an ordinary noun after a genitive co
 ### V1. A group tag (engine)
 
 - Each member of a compound carries `?samAsa_gaRa_<n>`, supplied as input like `?samAsa_vivakza`.
-- Two members can combine only if their group tags match. **No tag on either counts as a match**,
+- Two members can combine only if their group tags match. **No tag on either (both untagged) counts as a match**,
   so existing inputs and tests behave as before.
 - Check it in three places in `antaranga_prakriya.py`: `_purvanipata_sweep`,
   `_samasa_prepass_after_reorder` and `_nest_samasa_members`.
@@ -169,7 +181,7 @@ In-memory patches, repo unchanged:
 
 The three failures are the two forms in phase N and the UI trace-order test in phase K.
 
-Not tried: V2, V3, and the full suite with K2 for bahuvrīhi.
+Not tried at the time: V2, V3, and the full suite with K2 for bahuvrīhi.
 
 ## Not covered
 

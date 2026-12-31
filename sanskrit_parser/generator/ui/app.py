@@ -1594,8 +1594,8 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
     so per-word/compound surface forms are omitted (only the derived sentence(s)).
 
     A sentence may hold any number of compounds; see _sentence_groups for their form.
-    Known limit: with sandhi=True, neighbouring compounds of the same kind (dvandva,
-    ekaśeṣa, bahuvrīhi) come out wrong, as the engine sees no boundary between them.
+    Each compound's members carry their own ?samAsa_gaRa_<n>, which keeps neighbours
+    apart when sandhi=True leaves no avasAna between them.
 
     Returns {words, branches, fired, phon, compounds}. Raises on a bad spec.
     """
@@ -1612,7 +1612,7 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
     pl = [Adya]
     word_ix = []
     groups = []   # list of [spec_index, …]; one entry per surface piece
-    for g in compound_groups:
+    for gi, g in enumerate(compound_groups):
         members = []
         groups.append([])
         for spec in g["members"]:
@@ -1620,6 +1620,8 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
             word_ix.append(len(pl))
             obj = _build_word(spec)
             obj.spec_ix = groups[-1][-1]   # survives the pre-pass's copies and reordering
+            if "type" in g:                # a compound, not a single word
+                obj.setTag(f"samAsa_gaRa_{gi}")
             members.append(obj)
             pl.append(obj)
             if ("stem" in spec and spec.get("strI_abs")) or (

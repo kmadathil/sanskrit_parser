@@ -170,6 +170,22 @@ def test_neighbouring_compounds_of_one_kind_stay_apart(client):
     assert d["branches"] == ["हरिहरौ हरिहरौ"]
 
 
+@pytest.mark.parametrize("dev", ["हरिहरौ", "रामौ", "वाक्त्वचम्"])
+def test_neighbouring_compounds_stay_apart_under_sandhi(client, dev):
+    d = _derive(client, [_compound(dev), _compound(dev)], sandhi=True)
+    want = {"वाक्त्वचम्": ["वाक्त्वचंवाक्त्वचम्", "वाक्त्वचव्ँवाक्त्वचम्"]}.get(dev, [dev + dev])
+    assert set(d["branches"]) <= set(want) and want[0] in d["branches"]
+    assert len(d["compounds"]) == 2
+
+
+def test_plain_word_after_a_genitive_compound_stays_out_under_sandhi(client):
+    c = _compound("राजपुरुषः")
+    *rest, last = c["compound"]
+    c["compound"] = [*rest, {**last, "vibhakti": 6}]
+    d = _derive(client, [c, {"stem": "putra"}], sandhi=True)
+    assert d["branches"] == ["राजपुरुषस्यपुत्रः"]
+
+
 @pytest.mark.parametrize("dev,karman,karana", [
     ("राजपुरुषः", "राजपुरुषम्", "राजपुरुषेण"),
     ("पीताम्बरः", "पीताम्बरम्", "पीताम्बरेण"),

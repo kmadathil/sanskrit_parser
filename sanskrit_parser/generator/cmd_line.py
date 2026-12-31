@@ -114,15 +114,48 @@ def prepare_ekasesa(words):
     return words
 
 
+COMPOUND_TYPES = ("tatpurusha", "bahuvrihi-pum", "bahuvrihi-strI", "bahuvrihi-napum",
+                  "dvandva", "samahara", "ekasesa")
+
+
+def prepare_compound(words, ctype, group):
+    """Tag the words between --compound and --end-compound as compound number `group`.
+    ?samAsa_gaRa_<group> keeps it apart from its neighbours in the sentence. `ctype` is one of
+    COMPOUND_TYPES; "tatpurusha" (also avyayībhāva) leaves the kind to the rules. A strI_abs
+    among the words is the affix of the member before it, not a member. Returns the word list,
+    with strI_abs added for a feminine referent."""
+    members = [w for w in words if not w.hasTag("pratyaya")]
+    for w in members:
+        w.setTag("samAsa_vivakza")
+        w.setTag(f"samAsa_gaRa_{group}")
+    if ctype.startswith("bahuvrihi-"):
+        # what it returns beyond the members is the referent's strI_abs
+        return list(words) + prepare_bahuvrihi(members, ctype.split("-")[1])[len(members):]
+    if ctype in ("dvandva", "samahara"):
+        prepare_dvandva(members, samahara=ctype == "samahara")
+    elif ctype == "ekasesa":
+        prepare_ekasesa(members)
+    return list(words)
+
+
+def _one_word(a, b):
+    """Whether `b` continues the word `a` is in: a pratyaya, or the same --compound."""
+    group = {t for t in a.tags if t.startswith("samAsa_gaRa_")}
+    return b.hasTag("pratyaya") or bool(group & set(b.tags))
+
+
 def run_karaka(words, prakriya, sutra_list, sandhi=False, verbose=False, tag_display=False):
     # A single Adya marks sentence start (added once). By default each word is
     # followed by its own avasAna (isolated per-word forms, no inter-word
     # sandhi); with sandhi=True only a trailing avasAna is added so adjacent
-    # words sandhi together.
+    # words sandhi together. A --compound is one word.
     pl = [Adya]  # noqa: F405
-    for w in words:
+    stem = None
+    for w, nxt in zip(words, [*words[1:], None]):
         pl.append(w)
-        if not sandhi:
+        if not w.hasTag("pratyaya"):
+            stem = w       # an affix does not carry the group tag; its stem does
+        if not sandhi and not (stem is not None and nxt is not None and _one_word(stem, nxt)):
             pl.append(avasAna)  # noqa: F405
     if sandhi:
         pl.append(avasAna)  # noqa: F405
@@ -458,6 +491,30 @@ class CustomActionWord(Action):
         getattr(namespace, self.dest).append(obj)
 
 
+class CustomActionCompound(Action):
+    """--compound [type] … --end-compound: the -k / -w words between them form one compound of
+    the sentence. Unlike --samasa, the words outside stay out, and there may be several."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        words = getattr(namespace, self.dest)
+        if words is None:
+            words = []
+            setattr(namespace, self.dest, words)
+        start, ctype = getattr(namespace, "open_compound", None) or (None, None)
+        if option_string == "--compound":
+            if start is not None:
+                parser.error("--compound inside another; close it with --end-compound first")
+            namespace.open_compound = (len(words), values)
+            return
+        if start is None:
+            parser.error("--end-compound without --compound")
+        if sum(not w.hasTag("pratyaya") for w in words[start:]) < 2:
+            parser.error("a --compound needs at least two members")
+        namespace.compounds = getattr(namespace, "compounds", 0) + 1
+        words[start:] = prepare_compound(words[start:], ctype, namespace.compounds)
+        namespace.open_compound = None
+
+
 class CustomActionString(Action):
     def __init__(self, option_strings, dest, nargs=None, encoding=sanscript.SLP1, **kwargs):
         # if nargs is not None:
@@ -561,6 +618,15 @@ def get_args(argv=None):
                         help="Compose the --samasa members as an EKAŚEṢA (सरूपाणामेकशेष, "
                              "SK188/1.2.64): several same-form padas collapse to one, in the "
                              "summed vacana. e.g. -k rAma 1 -k rAma 1 --samasa --ekasesa → रामौ.")
+    parser.add_argument("--compound", nargs="?", dest="karaka_words", action=CustomActionCompound,
+                        const="tatpurusha", choices=COMPOUND_TYPES,
+                        help="Start a compound inside a sentence; the -k/-w words up to "
+                             "--end-compound are its members. The type defaults to tatpurusha, "
+                             "which also covers avyayībhāva. Repeatable, with or without --sandhi; "
+                             "not with --samasa. e.g. --compound dvandva -k hara 1 -k hari 1 "
+                             "sADakatama --end-compound -w Bajati → हरिहराभ्याम् भजति.")
+    parser.add_argument("--end-compound", nargs=0, dest="karaka_words",
+                        action=CustomActionCompound, help="End the compound begun by --compound")
     parser.add_argument('-o', nargs="?", dest="inputs", action=CustomAction, help="Open bracket")  # Open Brace
     parser.add_argument('-c', nargs="?", dest="inputs", action=CustomAction, help="Close bracket")
     parser.add_argument('-a', nargs="?", dest="inputs", action=CustomAction, help="Avasana")
@@ -571,7 +637,14 @@ def get_args(argv=None):
     parser.add_argument("--verbose", action="store_true", help="verbose")
     parser.add_argument("--tag-display", action="store_true", help="display tags and its on objects (requires --verbose)")
 
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if getattr(args, "open_compound", None):
+        parser.error("--compound without --end-compound")
+    if getattr(args, "compounds", 0) and (args.samasa or args.referent_linga or args.dvandva
+                                          or args.samahara or args.ekasesa):
+        parser.error("--compound takes the compound's type itself; it cannot be used with "
+                     "--samasa, --referent-linga, --dvandva, --samahara or --ekasesa")
+    return args
 
 
 def cmd_line():

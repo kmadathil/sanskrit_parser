@@ -60,6 +60,10 @@ A compound is a run of adjacent members with no avasāna between them, where at 
 member is flagged: `?samAsa_vivakza` (the user wants a compound), `?ekaSeza_vivakza`, or a
 `semantic_*` sense that a nitya rule needs.
 
+With sandhi between words there is no avasāna to end one compound and begin the next. Give the
+members of each compound the same `?samAsa_gaRa_<n>`: members combine only if their groups match
+(`_same_compound`), and a tagged member never takes in an untagged word (राजपुरुषस्य + पुत्रः).
+
 1. **Sweep 1: member order** (`_purvanipata_sweep`, `_commit_purvanipata`). Runs only the
    rules marked `purvanipata: true` and physically moves the winning member to the front.
    If that was the last member, the compound's own case, number and referent gender go to the
@@ -115,6 +119,7 @@ The CLI flags and the UI controls only set these; the rules do the rest.
 |---|---|
 | `samAsa_vivakza` | These members are meant to form a compound |
 | `viBakti_N` | On a non-final member, its case in the vigraha; on the last, the compound's own case |
+| `samAsa_gaRa_<n>` | Which compound of the sentence a member belongs to; needed only under sandhi |
 | `bahuvrIhi_vivakza` + `referent_*` | Bahuvrīhi, and the referent's gender |
 | `dvandva_vivakza`, `samAhAra` | Dvandva, and the aggregate kind |
 | `ekaSeza_vivakza` | Ekaśeṣa |
@@ -210,7 +215,7 @@ To recheck a range, from the repo root:
 
 Run the tests from `sanskrit_parser/generator/test`, with `PYTHONPATH` set to the repo root.
 
-**All samāsa tests** (465 tests, about 30 s):
+**All samāsa tests** (533 tests, about 30 s):
 
 ```bash
 cd /Users/karthik/personal_projects/sanskrit_parser/sanskrit_parser/generator/test && PYTHONPATH=/Users/karthik/personal_projects/sanskrit_parser /Users/karthik/venvs/sanskrit/bin/pytest -n 8 --dist worksteal test_samasa_*.py test_ekasesa.py
@@ -237,7 +242,7 @@ cd /Users/karthik/personal_projects/sanskrit_parser/sanskrit_parser/generator/te
 | [test_samasa_dvandva.py](test/test_samasa_dvandva.py) | 31 | `samasa_dv_tests` |
 | [test_ekasesa.py](test/test_ekasesa.py) | 15 | `ekasesa_tests` |
 | [test_samasa_asraya.py](test/test_samasa_asraya.py) | 140 | `samasa_asraya_tests` |
-| [test_samasa_vakya.py](test/test_samasa_vakya.py) | 27 | in the file: compounds with a kāraka role in a sentence |
+| [test_samasa_vakya.py](test/test_samasa_vakya.py) | 95 | in the file: compounds in a sentence, with kāraka roles and beside each other |
 | [test_stri_advisory.py](test/test_stri_advisory.py) | 20 | the hint matches the affix really chosen |
 | [test_stri_advisory_taddhita.py](test/test_stri_advisory_taddhita.py) | 33 | the same, after a taddhita |
 | [test_stri_rule_audit.py](test/test_stri_rule_audit.py) | 2 | which feminine rules can be advised early |
@@ -269,7 +274,7 @@ Aṣṭādhyāyī id in the label.
 
 | File | What it is |
 |---|---|
-| [cmd_line.py](cmd_line.py) | `prepare_bahuvrihi`, `prepare_dvandva`, `prepare_ekasesa` |
+| [cmd_line.py](cmd_line.py) | `prepare_compound`, `prepare_bahuvrihi`, `prepare_dvandva`, `prepare_ekasesa` |
 | [ui/app.py](ui/app.py) | `run_karaka` and `_apply_*`, the UI's versions of those |
 | [ui/samasa_presets.py](ui/samasa_presets.py) | The composer's samāsa examples |
 | [ui/templates/karaka.html](ui/templates/karaka.html) | The composer page |
@@ -288,7 +293,7 @@ Aṣṭādhyāyī id in the label.
 | [ni_ap_derivation_plan.md](ni_ap_derivation_plan.md) | Deriving feminines instead of storing them |
 | [word_formation_ordering_plan.md](word_formation_ordering_plan.md) | The advisory pass; status of each feminine stem |
 | [karaka_plan.md](karaka_plan.md) | The kāraka pre-pass that samāsa builds on |
-| [compound_sentence_plan.md](compound_sentence_plan.md) | Compounds inside sentences: kāraka roles (done), neighbours under sandhi, anusvāra |
+| [compound_sentence_plan.md](compound_sentence_plan.md) | Compounds inside sentences: kāraka roles and neighbours under sandhi (done), anusvāra |
 
 ---
 
@@ -326,6 +331,17 @@ sg() { (cd /Users/karthik/personal_projects/sanskrit_parser && PYTHONPATH=$PWD /
 the vigraha case, or on the last member the compound's own case. Leave it out there to let
 the kāraka rules decide: prathamā, or the case of the member's role. `-w` is for particles.
 
+**Compounds inside a sentence.** `--samasa` makes every word a member. To keep a verb or another
+compound out, put each compound's members between `--compound [type]` and `--end-compound`:
+
+```bash
+sg --compound dvandva -k hara 1 -k hari 1 sADakatama --end-compound --compound -k rAjan 1 v6 -k puruza 1 Ipsitatama --end-compound -w Bajati
+```
+
+This gives हरिहराभ्याम् । राजपुरुषम् । भजति । Add `--sandhi` to join the words. The types are
+`tatpurusha` (the default, also for avyayībhāva), `bahuvrihi-pum`, `bahuvrihi-strI`,
+`bahuvrihi-napum`, `dvandva`, `samahara` and `ekasesa`. Do not combine it with `--samasa` or its options.
+
 **Things to watch for**
 
 - Quote `'?tag'`; otherwise zsh treats the `?` as a wildcard.
@@ -333,8 +349,8 @@ the kāraka rules decide: prathamā, or the case of the member's role. `-w` is f
   gives हरोहरिः. The summary under the output has `(samāsa)` lines when a compound formed.
 - `--verbose` prints the whole derivation; adding `--tag-display` shows the tags too.
 - **Known limitation:** a derived feminine as the *last* member goes wrong in a bahuvrīhi or
-  ekaśeṣa (बहुकुमारकः instead of बहुकुमारीकः), because the CLI treats `strI_abs` as a member.
-  Use the stored `kumArI`, or the UI, which handles it.
+  ekaśeṣa (बहुकुमारकः instead of बहुकुमारीकः), because `--samasa` treats `strI_abs` as a member.
+  Use `--compound` or the UI, which handle it, or the stored `kumArI`.
 
 ### 5.2 Web UI
 
