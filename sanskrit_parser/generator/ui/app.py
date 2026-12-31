@@ -20,7 +20,7 @@ from indic_transliteration import sanscript
 logging.getLogger().addHandler(logging.NullHandler())
 
 from sanskrit_parser.generator.pratipadika import (     # noqa: E402
-    rAma, ramA, jYAna, mahat, mahat_n, payas,
+    rAma, rama, jYAna, mahat, mahat_n, payas,
     kavi, hari, pati, saKi, mati, vAri,
     nadI, lakzmI, strI,
     SamBu, krozwu, Denu, vasu_pum, BrU, svayamBU,
@@ -39,7 +39,7 @@ from sanskrit_parser.generator.pratipadika import (     # noqa: E402
     varzABU, dfnBU, karaBU, punarBU, KalapU,
     suDI, praDI, atistri,
     viSvapA, hAhA,
-    nAsikA, niSA,
+    nAsikA, niSa,
     pAda, yUza,
     ftvij_kvin, sraj_kvin, yuj_kvin, diS_kvin,
     daDfc_kvin, tiryac_kvin,
@@ -272,9 +272,9 @@ _STEMS_RAW = [
     ("jYAna",    jYAna,       "a-stems (napum)",  "jñāna  (jñāna-)"),
     ("Gfta",     Gfta,        "a-stems (napum)",  "ghṛta  (ghṛta-)"),
     ("kzIra",    kzIra,       "a-stems (napum)",  "kṣīra  (kṣīra-)"),
-    ("ramA",     ramA,        "ā-stems (strī)",   "ramā  (ramā-)"),
+    ("ramA",     [rama, strI_abs],        "ā-stems (strī)",   "ramā  (ramā-)"),
     ("nAsikA",   nAsikA,      "ā-stems (strī)",   "nāsikā  (nāsikā-)  [pādādi]"),
-    ("niSA",     niSA,        "ā-stems (strī)",   "niśā  (niśā-)  [pādādi]"),
+    ("niSA",     [niSa, strI_abs],        "ā-stems (strī)",   "niśā  (niśā-)  [pādādi]"),
     ("mahat",    mahat,       "t-stems",          "mahat  (mahat-)"),
     ("mahat_n",  mahat_n,     "t-stems",          "mahat  (mahat-)  [napum]"),
     ("payas",    payas,       "s-stems",          "payas  (payas-)"),
@@ -980,10 +980,15 @@ except Exception as _exc:  # noqa: BLE001
     logging.getLogger(__name__).warning("Could not import karaka_list: %s", _exc)
     _KARAKA_TESTS = []
 try:
-    from samasa_list import samasa_tests as _SAMASA_TESTS                  # noqa: E402
+    from samasa_list import (                                               # noqa: E402
+        samasa_tests, samasa_tp_tests, samasa_bv_tests, samasa_dv_tests, ekasesa_tests)
+    from samasa_asraya_list import samasa_asraya_tests                      # noqa: E402
+    _SAMASA_TESTS = [*samasa_tests, *samasa_tp_tests, *samasa_bv_tests,
+                     *samasa_dv_tests, *ekasesa_tests, *samasa_asraya_tests]
 except Exception as _exc:  # noqa: BLE001
-    logging.getLogger(__name__).warning("Could not import samasa_list: %s", _exc)
+    logging.getLogger(__name__).warning("Could not import the samāsa test data: %s", _exc)
     _SAMASA_TESTS = []
+from sanskrit_parser.generator.ui.samasa_presets import SAMASA_PRESETS      # noqa: E402
 
 # Human-readable labels for the semantic primitives the sutras condition on.
 # (The sutra wording's primitive — īpsitatama, dhruva-apāya … — never a kāraka
@@ -1047,6 +1052,41 @@ _SEM_LABELS = {
     "semantic_saMBAvanA":     "sambhāvanā — esteeming/inclusion",
     "semantic_ESvara":        "aiśvarya — lordship (adhi → īśvara)",
     "semantic_tftIyArTa":     "tṛtīyā-artha — instrumental sense",
+    # samāsa-member senses
+    "semantic_1":             "any sense — for members that need one but no particular one (नञ्, कु, प्र …)",
+    "semantic_samIpa":        "samīpa — nearness (upa)",
+    "semantic_vibhakti":      "vibhakti — sense of a case ending (adhi)",
+    "semantic_atyaya":        "atyaya — passing away (ati)",
+    "semantic_yaTArTa":       "yathārtha — in accordance with (yathā)",
+    "semantic_avaDAraRa":     "avadhāraṇa — exact measure (yāvat)",
+    "semantic_mAtrA":         "mātrā — a small amount (prati)",
+    "semantic_samayA":        "samayā — near (anu)",
+    "semantic_AyAma":         "āyāma — along the length of (anu)",
+    "semantic_yOgapadya":     "yaugapadya — simultaneity (saha)",
+    "semantic_kzepa":         "kṣepa — censure",
+}
+
+# Labels for the commoner samāsa-member property tags (the rest show the bare tag).
+_MEMBER_TAG_LABELS = {
+    "viSezaRa":     "qualifier — forms a karmadhāraya",
+    "saMKyA":       "numeral — forms a dvigu",
+    "samAhAra":     "aggregate — on the last member of a dvigu",
+    "saMjYA":       "the compound is a name",
+    "kap_vivakzA":  "take the optional kap (बहुयशस्कः)",
+    "vidyAyoni":    "related by learning or blood (मातापितरौ)",
+    "devatA":       "deity (मित्रावरुणौ)",
+    "prANyaNga":    "body part — samāhāra dvandva",
+    "kzudrajantu":  "small creature — samāhāra dvandva",
+    "nityaviroDa":  "natural enemies — samāhāra dvandva",
+    "tallakzaRa":   "differs only in gender — ekaśeṣa (हंसौ)",
+    "grAmyapaSu":   "domestic animal — ekaśeṣa (अजे)",
+    "tadarTa_gaRa": "caturthī 'for that' uttara (आत्मनेपदम्)",
+    "AkroSa":       "abuse — keeps the ṣaṣṭhī (चौरस्यकुलम्)",
+    "vyaDikaraRa":  "members in different cases (कण्ठेकालः)",
+    "karmavyatihAra": "reciprocal action (केशाकेशि)",
+    "jAti":         "a species or class",
+    "vayas":        "age",
+    "svAnga":       "one's own body part",
 }
 
 
@@ -1077,6 +1117,8 @@ def _build_karaka_inventories():
       particles : sorted [{name, deva}]
       sem_tags  : ordered [{tag, label}]   (noun semantic primitives)
       psem_tags : ordered [{tag, label}]   (particle karmapravacanīya senses)
+      sam_sem_tags : ordered [{tag, label}] (samāsa-member senses)
+      member_tags  : ordered [{tag, label}] (samāsa-member properties, e.g. viSezaRa)
     """
     stems, verbs, words, sems, psems = set(), set(), set(), set(), set()
     for c in _KARAKA_TESTS:
@@ -1110,12 +1152,12 @@ def _build_karaka_inventories():
         if obj is not None:
             particle_items.append({"name": n, "deva": _obj_deva(obj)})
 
-    # Samāsa inventory: the avyayas (pūrva/uttara), stems and senses used by the
-    # avyayībhāva cases — merged into the stem/particle dropdowns, plus a
-    # dedicated samāsa-sense list for the composer's samāsa toggle.
-    sam_words, sam_stems, sam_sems = set(), set(), set()
+    # Samāsa inventory: the avyayas, stems, senses and property tags used by every
+    # samāsa test list and by the presets — merged into the stem/particle dropdowns,
+    # plus the two member-only lists for the composer's samāsa toggle.
+    sam_words, sam_stems, sam_sems, member_tags = set(), set(), set(), set()
     for c in _SAMASA_TESTS:
-        for m in (c.get("purva"), c.get("uttara")):
+        for m in c.get("members") or (c.get("purva"), c.get("uttara")):
             if not m:
                 continue
             if "avyaya" in m:
@@ -1124,6 +1166,12 @@ def _build_karaka_inventories():
                 sam_stems.add(m["stem"])
             if m.get("sem"):
                 sam_sems.add(m["sem"])
+            member_tags.update(m.get("tags", []))
+    for preset in SAMASA_PRESETS:
+        for m in preset["sentence"]:
+            (sam_words if "word" in m else sam_stems).add(m.get("word") or m["stem"])
+            sam_sems.update(m.get("sem", []))
+            member_tags.update(m.get("tags", []))
     for n in sorted(sam_words):
         obj = getattr(_avyaya_module, n, None)
         if obj is not None and not any(p["name"] == n for p in particle_items):
@@ -1138,6 +1186,9 @@ def _build_karaka_inventories():
     sem_items = [{"tag": t, "label": _sem_label(t)} for t in sorted(sems)]
     psem_items = [{"tag": t, "label": _sem_label(t)} for t in sorted(psems)]
     sam_sem_items = [{"tag": t, "label": _sem_label(t)} for t in sorted(sam_sems)]
+    # Labelled properties first: they are the ones a user is likely to look for.
+    member_tag_items = [{"tag": t, "label": _MEMBER_TAG_LABELS.get(t, "")}
+                        for t in sorted(member_tags, key=lambda t: (t not in _MEMBER_TAG_LABELS, t))]
     return {
         "stems":     stem_items,
         "verbs":     verb_items,
@@ -1145,6 +1196,7 @@ def _build_karaka_inventories():
         "sem_tags":  sem_items,
         "psem_tags": psem_items,
         "sam_sem_tags": sam_sem_items,
+        "member_tags": member_tag_items,
     }
 
 
@@ -1198,7 +1250,10 @@ def _build_word(spec):
       {"stem", "vacana", "sem":[...], "dir":...} → pratipadika + vacana_N +
           semantic_* tags; an optional governance direction when the noun is
           itself a nominal yoga-word (anya/namas/svāmin/dik/prasita/utsuka…)
-          → yoga_pUrva/yoga_para.
+          → yoga_pUrva/yoga_para. "vibhakti" pre-supplies a case (a samāsa member's
+          vigraha vibhakti; on the last member, the compound's own case) and "tags"
+          adds bare property tags (viSezaRa, saMjYA …). "strI_abs" is handled by
+          run_karaka, since the feminine affix is a separate element.
       {"verb"}                         → pre-formed tiṅanta pada (carries prayoga)
       {"word", "sem":[...], "dir":...} → avyaya particle + optional sense tags +
           optional governance direction. A karmapravacanīya (sense present) maps
@@ -1215,7 +1270,7 @@ def _build_word(spec):
             raise KeyError(f"Unknown stem {spec['stem']!r}")
         p = deepcopy(obj)
         p.setTag(f"vacana_{int(spec.get('vacana', 1))}")
-        for t in spec.get("sem", []):
+        for t in (*spec.get("sem", []), *spec.get("tags", [])):
             p.setTag(t)
         if int(spec.get("vibhakti", 0)):   # a pre-supplied external vibhakti (2.4.84)
             p.setTag(f"viBakti_{int(spec['vibhakti'])}")
@@ -1337,8 +1392,8 @@ def _apply_bahuvrihi(members, referent_linga):
     compound declines in an EXTERNAL referent's liṅga (anyapadārtha, SK830/2.2.24), not
     the uttara's. Same tag contract as cmd_line.prepare_bahuvrihi: ?bahuvrIhi_vivakza +
     a default prathamā viBakti_1 on each member, the referent liṅga on the uttara (last
-    member; its native ?strI preserved as ?uttara_strI for the B1 puṁvadbhāva). Returns
-    True when the caller must append strI_abs (ṭāp) after the uttara (fem referent)."""
+    member; its native ?strI preserved as ?uttara_strI for the B1 puṁvadbhāva). For a
+    fem referent run_karaka has already placed strI_abs (ṭāp) after the uttara."""
     for w in members:
         w.setTag("bahuvrIhi_vivakza")
         if not w.hasTag("has_viBakti"):
@@ -1352,7 +1407,6 @@ def _apply_bahuvrihi(members, referent_linga):
             uttara.deleteTag(t)
     uttara.setTag(referent_linga)
     uttara.setTag(f"referent_{referent_linga}")
-    return referent_linga == "strI"
 
 
 def _apply_dvandva(members, samahara=False):
@@ -1401,12 +1455,19 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
     #    an avasAna. With no samāsa specs this is the original per-word build.
     #    In sandhi mode we drop the internal avasAnas (only a trailing one below)
     #    so every boundary is a saMhitā juncture where inter-word sandhi applies.
+    #    A noun flagged "strI_abs" is a live-derived feminine: the strī affix follows
+    #    it as its own element (as in test_karaka.py). A bahuvrīhi with a fem referent
+    #    takes the same affix after its uttara (पीताम्बर → पीताम्बरा), once only.
     pl = [Adya]
     word_ix = []
+    uttara_ix = max((i for i, sp in enumerate(sentence) if sp.get("samasa")), default=None)
     groups = []   # list of [spec_index, …]; one entry per surface piece
     for si, spec in enumerate(sentence):
         word_ix.append(len(pl))
         pl.append(_build_word(spec))
+        if ("stem" in spec and spec.get("strI_abs")) or (
+                referent_linga == "strI" and si == uttara_ix):
+            pl.append(deepcopy(strI_abs))
         prev_same = spec.get("samasa") and si > 0 and sentence[si - 1].get("samasa")
         (groups[-1].append(si) if prev_same else groups.append([si]))
         next_same = (spec.get("samasa") and si + 1 < len(sentence)
@@ -1415,15 +1476,13 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
             pl.append(avasAna)
     if sandhi:
         pl.append(avasAna)
-    # Bahuvrīhi (referent_linga set): tag the samāsa members exocentric and, for a fem
-    # referent, append strI_abs (ṭāp) after the uttara (before the trailing avasāna) so
-    # an a-stem uttara feminises (पीताम्बर → पीताम्बरा). Same contract as the CLI.
+    # Compound-type intent tags. Same contract as the CLI.
     if referent_linga or samasa_type in ("dvandva", "ekasesa"):
         members = [o for o in pl if getattr(o, "hasTag", None)
                    and o.hasTag("samAsa_vivakza") and o.hasTag("prAtipadika")]
         if referent_linga:
-            if members and _apply_bahuvrihi(members, referent_linga):
-                pl.insert(len(pl) - 1, deepcopy(strI_abs))
+            if members:
+                _apply_bahuvrihi(members, referent_linga)
         elif samasa_type == "dvandva":
             _apply_dvandva(members, samahara)
         elif samasa_type == "ekasesa":
@@ -1488,7 +1547,10 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
                        if getattr(o, "hasTag", None) and o.canonical()
                        and o.hasTag("prAtipadika") and not o.hasTag("sup")
                        and not o.hasTag("tiNanta")]
-            non_verb = [i for i, sp in enumerate(sentence) if "verb" not in sp]
+            # An ekaśeṣa's elided members are gone from the branch; its survivor is
+            # always the last member (samasa_completion_plan.md E0/E1).
+            non_verb = [i for i, sp in enumerate(sentence) if "verb" not in sp
+                        and not (samasa_type == "ekasesa" and sp.get("samasa") and i != uttara_ix)]
             for k, si in enumerate(non_verb):
                 if k < len(members):
                     samasa_by_spec[si] = sorted(
@@ -1556,9 +1618,10 @@ def _spec_label(spec, enc):
     if obj is None:
         return spec.get("stem") or spec.get("verb") or spec.get("word") or "?"
     try:
-        return sanscript.transliterate(obj.canonical(), sanscript.SLP1, enc)
+        label = sanscript.transliterate(obj.canonical(), sanscript.SLP1, enc)
     except Exception:  # noqa: BLE001
-        return _obj_deva(obj)
+        label = _obj_deva(obj)
+    return f"{label} (strī)" if spec.get("strI_abs") else label
 
 
 def _expected_karaka_set(exp):
@@ -1777,6 +1840,7 @@ def karaka_page():
     return render_template(
         "karaka.html",
         inventories=KARAKA_INVENTORIES,
+        samasa_presets=SAMASA_PRESETS,
         vibhaktis=VIBHAKTI_NAMES,
         vacanas=VACANA_NAMES,
     )

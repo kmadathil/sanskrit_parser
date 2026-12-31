@@ -61,6 +61,9 @@
     .sem-opt input { width: auto; margin-top: 2px; }
     .add-bar { display: flex; gap: 6px; flex-wrap: wrap; }
     .examples { display: flex; flex-direction: column; gap: 5px; }
+    .ex-group { border: 1px solid #e0dccd; border-radius: 6px; background: #fcfbf8; }
+    .ex-group summary { cursor: pointer; padding: 7px 10px; font-size: .85rem; font-weight: 600; }
+    .ex-group .ex-btn { display: block; width: calc(100% - 12px); margin: 0 6px 6px; }
     .ex-btn { text-align: left; background: #fff; border: 1px solid #e0dccd;
               border-radius: 6px; padding: 6px 9px; cursor: pointer; font-size: .85rem; }
     .ex-btn:hover { border-color: #c17f24; }
@@ -198,13 +201,15 @@ let _uid = 0;
 
 function addEl(kind, preset) {
   const e = { id: ++_uid, kind };
-  if (kind === 'noun')     { e.stem = (INV.stems[0]||{}).name; e.vacana = 1; e.sem = new Set(); e.dir = ''; e.samasa = false; e.ssem = new Set(); }
+  if (kind === 'noun')     { e.stem = (INV.stems[0]||{}).name; e.vacana = 1; e.vibhakti = 0; e.strI_abs = false;
+                             e.sem = new Set(); e.dir = ''; e.samasa = false; e.ssem = new Set(); e.tags = new Set(); }
   if (kind === 'particle') { e.word = (INV.particles[0]||{}).name; e.psem = new Set(); e.dir = 'pUrva'; e.samasa = false; e.ssem = new Set(); }
   if (kind === 'verb')     { e.verb = (INV.verbs[0]||{}).name; }
   if (preset) Object.assign(e, preset);
   if (preset && preset.sem)  e.sem  = new Set(preset.sem);
   if (preset && preset.psem) e.psem = new Set(preset.psem);
   if (preset && preset.ssem) e.ssem = new Set(preset.ssem);
+  if (preset && preset.tags) e.tags = new Set(preset.tags);
   elements.push(e);
   render();
 }
@@ -214,9 +219,18 @@ function moveEl(id, d) {
   if (j < 0 || j >= elements.length) return;
   [elements[i], elements[j]] = [elements[j], elements[i]]; render();
 }
-function clearEls() { elements = []; render(); }
+function clearEls() { elements = []; setCompoundOpts({}); render(); }
+
+// Compound-level controls; reset with the elements so they never leak into the next sentence.
+function setCompoundOpts(o) {
+  document.getElementById('opt-referent-linga').value = o.referent_linga || '';
+  document.getElementById('opt-samasa-type').value = o.samasa_type || '';
+  document.getElementById('opt-samahara').checked = !!o.samahara;
+}
 
 function opts(list, sel, deva) {
+  // An unlisted name must show as itself, not as whatever option comes first.
+  if (sel && !list.some(o => o.name === sel)) list = [{ name: sel, deva: '?' }, ...list];
   return list.map(o => {
     const lbl = deva ? `${o.deva}  (${o.name})` : o.name;
     return `<option value="${o.name}" ${o.name===sel?'selected':''}>${lbl}</option>`;
@@ -229,13 +243,27 @@ function render() {
   box.innerHTML = elements.map((e, i) => {
     let body = '';
     // Samāsa toggle (noun/particle): mark the element a compound member
-    // (?samAsa_vivakza); when on, offer the avyayībhāva sense list. Consecutive
+    // (?samAsa_vivakza); when on, offer the member's vigraha vibhakti, properties and sense. Consecutive
     // samāsa members form one compound (the backend omits avasāna between them).
+    const vibOpts = ['— let the engine decide —', ...VIB_NAMES.slice(0, 7).map((n, k) => `${k+1} · ${n}`)]
+      .map((n, k) => `<option value="${k}" ${e.vibhakti===k?'selected':''}>${n}</option>`).join('');
+    const nounMemberCtl = (e.kind !== 'noun') ? '' : `
+        <label class="muted" style="font-size:.78rem;">vibhakti in the vigraha (on the last member: the compound's own case)
+          <select class="vib-pick" style="margin-top:3px;" onchange="setF(${e.id},'vibhakti',+this.value)">${vibOpts}</select></label>
+        <div class="sem-toggle" onclick="this.nextElementSibling.classList.toggle('collapsed')">
+          member properties — viśeṣaṇa, saṁjñā … (${e.tags.size} selected) ▾</div>
+        <div class="sem-box ${e.tags.size?'':'collapsed'}">
+          <input class="sem-search" placeholder="filter properties…" oninput="filterSem(this)">
+          ${[...INV.member_tags].sort((a, b) => e.tags.has(b.tag) - e.tags.has(a.tag)).map(t => `
+            <label class="sem-opt"><input type="checkbox" ${e.tags.has(t.tag)?'checked':''}
+              onchange="toggleSem(${e.id},'tags','${t.tag}',this.checked)">
+              <span><b>${t.tag}</b>${t.label ? ' — '+t.label : ''}</span></label>`).join('')}
+        </div>`;
     const samasaCtl = (e.kind === 'verb') ? '' : `
       <label class="sem-opt" style="font-size:.82rem;margin-top:8px;border-top:1px dashed #e2dccc;padding-top:6px;">
         <input type="checkbox" ${e.samasa?'checked':''} onchange="setF(${e.id},'samasa',this.checked);render()">
-        <span><b>samāsa member</b> — avyayībhāva (?samAsa_vivakza)</span></label>
-      ${e.samasa ? `
+        <span><b>samāsa member</b> — adjacent members form one compound</span></label>
+      ${e.samasa ? `${nounMemberCtl}
         <div class="sem-toggle" onclick="this.nextElementSibling.classList.toggle('collapsed')">
           samāsa sense (${e.ssem.size} selected) ▾</div>
         <div class="sem-box ${e.ssem.size?'':'collapsed'}">
@@ -255,6 +283,9 @@ function render() {
             <option value="3" ${e.vacana===3?'selected':''}>pl</option>
           </select>
         </div>
+        <label class="sem-opt"><input type="checkbox" ${e.strI_abs?'checked':''}
+          onchange="setF(${e.id},'strI_abs',this.checked)">
+          <span><b>+ strī</b> — derive the feminine (कुमार → कुमारी, रम → रमा)</span></label>
         <div class="sem-toggle" onclick="this.nextElementSibling.classList.toggle('collapsed')">
           semantic primitives (${e.sem.size} selected) ▾</div>
         <div class="sem-box ${e.sem.size?'':'collapsed'}">
@@ -323,12 +354,16 @@ function toggleSem(id, f, tag, on) {
 function toSpec() {
   return elements.map(e => {
     if (e.kind === 'noun') {
-      // a samāsa member adds its avyayībhāva sense(s) + the samasa flag.
+      // a samāsa member adds its sense(s), vigraha vibhakti, properties + the samasa flag.
       const s = { stem: e.stem, vacana: e.vacana,
                   sem: [...e.sem, ...(e.samasa ? [...e.ssem] : [])] };
       if (e.dir) s.dir = e.dir;          // only a nominal yoga-word carries a direction
-      if (e.samasa) s.samasa = true;
-      if (e.vibhakti) s.vibhakti = e.vibhakti;   // tatpuruṣa pūrva's vigraha vibhakti
+      if (e.strI_abs) s.strI_abs = true;
+      if (e.samasa) {
+        s.samasa = true;
+        if (e.vibhakti) s.vibhakti = e.vibhakti;
+        if (e.tags.size) s.tags = [...e.tags];
+      }
       return s;
     }
     if (e.kind === 'particle') {
@@ -502,40 +537,37 @@ const EXAMPLES = [
   { dev: 'अन्यो रामात्', note: 'SK595 — anya (nominal yoga-word, para) → pañcamī (sandhi branches)',
     els: [ {kind:'noun', stem:'anya', vacana:1, sem:['semantic_prAtipadikArTa'], dir:'para'},
            {kind:'noun', stem:'rAma', vacana:1, sem:['semantic_prAtipadikArTa']} ] },
-  // ── Avyayībhāva samāsa (consecutive samāsa members → one compound) ──
-  { dev: 'उपकृष्णम्', note: 'SK652 (2.1.6) — upa + kṛṣṇa (samīpa), a-stem → 2.4.83 अम्',
-    els: [ {kind:'particle', word:'upa_avyaya', samasa:true, ssem:['semantic_samIpa']},
-           {kind:'noun', stem:'kfzRa', vacana:1, samasa:true} ] },
-  { dev: 'प्रत्यग्नि', note: 'SK668 (2.1.14) — prati + agni (vibhāṣā, only-when-intended)',
-    els: [ {kind:'particle', word:'prati_avyaya', samasa:true, ssem:[]},
-           {kind:'noun', stem:'agni', vacana:1, samasa:true} ] },
-  { dev: 'उपशरदम्', note: 'SK677 (5.4.107) — upa + śarad + TaC samāsānta',
-    els: [ {kind:'particle', word:'upa_avyaya', samasa:true, ssem:['semantic_samIpa']},
-           {kind:'noun', stem:'Sarad', vacana:1, samasa:true} ] },
-  // ── Tatpuruṣa samāsa (pūrva carries a vigraha vibhakti; declines normally) ──
-  { dev: 'कृष्णश्रितः', note: 'SK686 (2.1.24) — kṛṣṇa (dvitīyā) + śrita → declines masc a-stem',
-    els: [ {kind:'noun', stem:'kfzRa', vacana:1, vibhakti:2, samasa:true},
-           {kind:'noun', stem:'Srita', vacana:1, samasa:true} ] },
-  { dev: 'राजपुरुषः', note: 'SK702 (2.2.8) — rājan (ṣaṣṭhī) + puruṣa (the canonical tatpuruṣa)',
-    els: [ {kind:'noun', stem:'rAjan', vacana:1, vibhakti:6, samasa:true},
-           {kind:'noun', stem:'puruza', vacana:1, samasa:true} ] },
-  { dev: 'नीलोत्पलम्', note: 'SK736 (2.1.57) — nīla + utpala (viśeṣaṇa karmadhāraya; napuṁsaka)',
-    els: [ {kind:'noun', stem:'nIla', vacana:1, vibhakti:1, samasa:true, sem:['viSezaRa']},
-           {kind:'noun', stem:'utpala', vacana:1, samasa:true} ] },
 ];
 function loadExample(ix) {
   clearEls();
   EXAMPLES[ix].els.forEach(p => addEl(p.kind, p));
 }
-document.getElementById('examples').innerHTML = EXAMPLES.map((e, i) =>
-  `<button class="ex-btn" onclick="loadExample(${i})">
-     <span class="dev">${e.dev}</span><br><small>${e.note}</small></button>`).join('');
+// Samāsa presets (ui/samasa_presets.py), grouped by kind.
+const SAMASA_PRESETS = {{ samasa_presets|tojson }};
+function loadSamasa(ix) {
+  const p = SAMASA_PRESETS[ix];
+  clearEls();
+  p.sentence.forEach(w => { const e = specToPreset(w); addEl(e.kind, e); });
+  setCompoundOpts(p.options);
+}
+const exBtn = (fn, i, e) => `<button class="ex-btn" onclick="${fn}(${i})">
+     <span class="dev">${e.dev}</span><br><small>${e.note}</small></button>`;
+document.getElementById('examples').innerHTML =
+  `<details class="ex-group" open><summary>Kāraka (${EXAMPLES.length})</summary>${
+     EXAMPLES.map((e, i) => exBtn('loadExample', i, e)).join('')}</details>` +
+  [...new Set(SAMASA_PRESETS.map(p => p.group))].map(g => {
+    const btns = SAMASA_PRESETS.map((p, i) => p.group === g ? exBtn('loadSamasa', i, p) : '').filter(Boolean);
+    return `<details class="ex-group"><summary>${g} (${btns.length})</summary>${btns.join('')}</details>`;
+  }).join('');
 
-// Convert a karaka_list sentence spec into the composer's element presets.
+// Convert an /api/karaka sentence spec (karaka_list / samasa_presets) into the composer's element presets.
 function specToPreset(w) {
   if ('verb' in w) return { kind: 'verb', verb: w.verb };
+  if ('word' in w && w.samasa) return { kind: 'particle', word: w.word, samasa: true, ssem: w.sem || [] };
   if ('word' in w) return { kind: 'particle', word: w.word, psem: w.sem || [], dir: w.dir || '' };
-  return { kind: 'noun', stem: w.stem, vacana: w.vacana || 1, sem: w.sem || [], dir: w.dir || '' };
+  return { kind: 'noun', stem: w.stem, vacana: w.vacana || 1, dir: w.dir || '',
+           [w.samasa ? 'ssem' : 'sem']: w.sem || [], samasa: !!w.samasa,
+           vibhakti: w.vibhakti || 0, tags: w.tags || [], strI_abs: !!w.strI_abs };
 }
 
 // A gallery click stashes a sentence spec here; load + derive it on arrival.
