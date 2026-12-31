@@ -11,6 +11,7 @@ Then open http://localhost:5001
 
 import io
 import logging
+from collections import Counter
 from contextlib import redirect_stdout
 
 from flask import Flask, jsonify, render_template, request
@@ -1211,8 +1212,8 @@ for _s in sutra_list:
     except Exception:  # noqa: BLE001
         pass
 
-# aps → SK number, parsed from the §7 table in karaka_plan.md (rows like
-# "| K0 | 532 | 2.3.46 |"). Best-effort: a parse miss just drops the SK label.
+# aps → SK number: the §7 table in karaka_plan.md (rows like "| K0 | 532 | 2.3.46 |"),
+# then sk_map.md ("| 1 | 1.3.3 | …") for the rest. Best-effort: a miss drops the label.
 _APS_TO_SK = {}
 try:
     import re as _re
@@ -1220,8 +1221,11 @@ try:
     with open(_plan_path, encoding="utf-8") as _pf:
         for _m in _re.finditer(r"\|\s*K\S*\s*\|\s*(\d+)\s*\|\s*([\d.]+)\s*\|", _pf.read()):
             _APS_TO_SK[_m.group(2)] = f"SK{_m.group(1)}"
+    with open(os.path.join(os.path.dirname(__file__), "..", "sk_map.md"), encoding="utf-8") as _pf:
+        for _m in _re.finditer(r"^\|\s*(\d+)\s*\|\s*([\d.]+)\s*\|", _pf.read(), _re.M):
+            _APS_TO_SK.setdefault(_m.group(2), f"SK{_m.group(1)}")
 except Exception as _exc:  # noqa: BLE001
-    logging.getLogger(__name__).warning("Could not parse SK map from karaka_plan.md: %s", _exc)
+    logging.getLogger(__name__).warning("Could not parse the SK map: %s", _exc)
 
 
 def _aps_key(aps):
@@ -1339,51 +1343,141 @@ def _node_window_tags(node):
             "out_l": tg(node.outputs, ix), "out_r": tg(node.outputs, ix + 1)}
 
 
-def _eval_summary(eval_log):
-    """Compact view of a node's eval_log: which sutras matched at this window.
-    Mirrors the data the declension explorer captures (condition_pass / disabled
-    / priority). Returns {candidates:[{aps,dev,fired,disabled_by}], n_evaluated}."""
-    if not eval_log:
-        return None
-    cands = []
-    for rec in eval_log.get("sutras", []):
-        if rec.get("condition_pass"):
-            cands.append({"aps": rec["aps"], "dev": rec.get("dev", ""),
-                          "disabled_by": rec.get("disabled_by")})
-    return {"candidates": cands, "n_evaluated": len(eval_log.get("sutras", []))}
+def _enc_slp1(slp1, enc):
+    """SLP1 → target encoding; empty for the zero-form markers (avasāna is ".")."""
+    return sanscript.transliterate(slp1, sanscript.SLP1, enc) if slp1.strip(".") else ""
 
 
-def _collect_phon_steps(tree, enc, want_tags, want_eval):
-    """DFS-walk a PrakriyaTree collecting the (phonological/main-scan) sutra
-    firings — everything the kāraka pre-pass does NOT cover. Deduplicates
-    identical (aps, before, after) steps so vibhāṣā branches don't repeat the
-    shared phonology. Returns an ordered list of step dicts."""
-    steps, seen = [], set()
+def _tag_changes(pairs):
+    """What a step did to each object's tags. pairs: (label, tags before, tags after);
+    objects with no change are dropped."""
+    out = []
+    for label, before, after in pairs:
+        before, after = set(before), set(after)
+        if before != after:
+            out.append({"obj": label, "added": sorted(after - before),
+                        "removed": sorted(before - after)})
+    return out
 
-    def visit(n):
-        s = getattr(n, "sutra", None)
-        if s is not None and not isinstance(s, str) and getattr(s, "aps", None) not in (None, "0.0.0"):
+
+def _also(aps_list):
+    return [{"aps": a, "dev": _APS_TO_TEXT.get(a, "")} for a in aps_list]
+
+
+def _prepass_steps(steps, enc, want_tags, want_eval):
+    """The kāraka/samāsa pre-pass firings in the order they happened: each with the
+    objects it fired on and its effect on them. A step shared by several vibhāṣā
+    branches is listed once, under the first."""
+    out, seen = [], set()
+    for st in steps:
+        key = (st["stage"], st["sutra"].aps, tuple(st["before"]), tuple(st["after"]),
+               tuple(st["context"]))
+        if key in seen:
+            continue
+        seen.add(key)
+        aps = st["sutra"].aps
+        before = [_enc_slp1(f, enc) for f, _ in st["before"]]
+        after = [_enc_slp1(f, enc) for f, _ in st["after"]]
+        if st["moved"]:
+            after.reverse()
+        step = {"stage": st["stage"], "aps": aps, "sk": _APS_TO_SK.get(aps),
+                "name": _APS_TO_TEXT.get(aps, ""),
+                "opt": bool(getattr(st["sutra"], "optional", False)),
+                "declined": list(st["declined"]), "also": _also(st["also"])}
+        changes = _tag_changes(
+            (label, b[1], a[1]) for label, b, a in zip(before, st["before"], st["after"]))
+        if st["stage"] == "karaka":
+            # Fires on one word; the verb and the neighbouring words only condition it.
+            step.update({"from": before[0], "to": after[0], "verb": before[1],
+                         "context": [_enc_slp1(c, enc) for c in st["context"]]})
+        else:
+            step.update({"from": " | ".join(before), "to": " | ".join(after)})
+        step["changed"] = step["from"] != step["to"]
+        step["effects"] = changes
+        if want_tags:
+            (_, in_l), (_, in_r) = st["before"]
+            (_, out_l), (_, out_r) = st["after"]
+            step["tags"] = {"in_l": sorted(in_l), "in_r": sorted(in_r),
+                            "out_l": sorted(out_l), "out_r": sorted(out_r)}
+        if want_eval:
+            step["eval"] = st["eval_log"]
+        out.append(step)
+    return out
+
+
+def _collect_phon_steps(prakriya, enc, want_tags, want_eval, section=None):
+    """The main-scan sutra firings (everything the pre-passes do NOT cover) in
+    derivation order. A compound is derived in an inner prakriyā BEFORE the sentence it
+    stands in, so inner prakriyās come first, each a "section" of its own (None = the
+    sentence); one that merely
+    resolves an inserted augment follows the step that inserted it.
+
+    Branches (vibhāṣā, or several roots) are walked one after the other. A step also
+    taken by an earlier branch is not repeated; the first new one carries a "branch"
+    heading. Repeats WITHIN a branch are kept: the same rule may apply to two words."""
+    steps = []
+    for hp in prakriya.hier_prakriyas:
+        if not getattr(hp, "triggering_sutra_aps", None):
+            title = " + ".join(x for x in (_obj_enc(o, enc) for o in hp.inputs) if x)
+            forms = sorted({"".join(_obj_enc(o, enc) for o in out) for out in hp.output()})
+            inner = _collect_phon_steps(hp, enc, want_tags, want_eval,
+                                        {"title": title, "forms": forms})
+            # Sentence branches that do not concern this compound derive it identically.
+            if inner and not any(steps[k:k + len(inner)] == inner for k in range(len(steps))):
+                steps.extend(inner)
+
+    tree = prakriya.tree
+    emitted = Counter()
+    pending = [None]
+
+    def leaf_form(n):
+        while tree.children.get(n):
+            n = tree.children[n][0]
+        slp1 = "".join(o.transcoded(sanscript.SLP1) for o in n.outputs)
+        return " ".join(_enc_slp1(w, enc) for w in slp1.split(avasAna.canonical()) if w)
+
+    def window(objs, ix):
+        return [objs[k] if k < len(objs) else None for k in (ix, ix + 1)]
+
+    def visit(n, taken):
+        s = n.sutra
+        if not isinstance(s, str) and s.aps != "0.0.0":
             ix = n.index
-            f = " | ".join(x for x in (_obj_enc(n.inputs[ix] if ix < len(n.inputs) else None, enc),
-                                       _obj_enc(n.inputs[ix + 1] if ix + 1 < len(n.inputs) else None, enc)) if x)
-            t = " | ".join(x for x in (_obj_enc(n.outputs[ix] if ix < len(n.outputs) else None, enc),
-                                       _obj_enc(n.outputs[ix + 1] if ix + 1 < len(n.outputs) else None, enc)) if x)
-            key = (s.aps, f, t)
-            if key not in seen:
-                seen.add(key)
-                step = {"aps": s.aps, "name": s.name.devanagari(),
+            ins, outs = window(n.inputs, ix), window(n.outputs, ix)
+            f = " | ".join(x for x in (_obj_enc(o, enc) for o in ins) if x)
+            t = " | ".join(x for x in (_obj_enc(o, enc) for o in outs) if x)
+            context = [" ".join(x for x in (_obj_enc(o, enc) for o in part) if x)
+                       for part in (list(n.inputs)[:ix], list(n.inputs)[ix + 2:])]
+            key = (s.aps, f, t, *context)
+            taken[key] += 1
+            if taken[key] > emitted[key]:
+                emitted[key] = taken[key]
+                step = {"aps": s.aps, "sk": _APS_TO_SK.get(s.aps),
+                        "name": s.name.devanagari(),
                         "opt": bool(getattr(s, "optional", False)),
-                        "from": f, "to": t, "changed": f != t}
+                        "from": f, "to": t, "changed": f != t,
+                        "section": section, "branch": pending[0], "context": context,
+                        "effects": _tag_changes(
+                            (_obj_enc(i, enc), i.tags, o.tags) for i, o in zip(ins, outs)
+                            if hasattr(i, "tags") and hasattr(o, "tags")),
+                        "also": _also(x.aps for x in n.other_sutras)}
+                pending[0] = None
                 if want_tags:
                     step["tags"] = _node_window_tags(n)
                 if want_eval:
-                    step["eval"] = _eval_summary(getattr(n, "eval_log", None))
+                    step["eval"] = n.eval_log
                 steps.append(step)
-        for c in tree.children.get(n, []):
-            visit(c)
+                for hp in n.inner_prakriyas:
+                    steps.extend(_collect_phon_steps(hp, enc, want_tags, want_eval, section))
+        walk(tree.children.get(n, []), taken)
 
-    for r in tree.get_root():
-        visit(r)
+    def walk(nodes, taken):
+        for k, n in enumerate(nodes):
+            if len(nodes) > 1:
+                pending[0] = {"n": k + 1, "total": len(nodes), "form": leaf_form(n)}
+            visit(n, Counter(taken) if len(nodes) > 1 else taken)
+
+    walk(tree.get_root(), Counter())
     return steps
 
 
@@ -1591,17 +1685,10 @@ def run_karaka(sentence, enc, want_tags=False, want_eval=False, sandhi=False,
             "surface": sorted(group_forms[gi]),
         })
 
-    fired_all = sorted({a for e in agg.values() for a in e["fired"]}, key=_aps_key)
-    fired_out = [{"aps": a, "sk": _APS_TO_SK.get(a), "text": _APS_TO_TEXT.get(a, "")}
-                 for a in fired_all]
+    fired_out = _prepass_steps(p.prepass_steps, enc, want_tags, want_eval)
 
-    # 5. Phonological (non-kāraka) sutra steps from the main derivation tree,
-    #    plus any inner (compound) prakriyās — the same trace the declension
-    #    explorer shows, scoped to whatever the kāraka pre-pass did not do.
-    phon = _collect_phon_steps(p.tree, enc, want_tags, want_eval)
-    for hp in getattr(p, "hier_prakriyas", []):
-        if getattr(hp, "tree", None) is not None:
-            phon.extend(_collect_phon_steps(hp.tree, enc, want_tags, want_eval))
+    # 5. The main scan: whatever the pre-passes did not do.
+    phon = _collect_phon_steps(p, enc, want_tags, want_eval)
 
     return {"words": words_out, "branches": branches, "fired": fired_out,
             "phon": phon, "compounds": compounds}

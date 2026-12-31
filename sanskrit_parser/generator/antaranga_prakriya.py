@@ -307,6 +307,7 @@ class AntarangaPrakriya(PrakriyaBase):
         if karaka and self._stri_advisory_sutras:
             self._stri_advisory_prepass()
         self.karaka_log = []
+        self.prepass_steps = []
         if karaka and self._karaka_sutras:
             self._karaka_prepass()
         # Samāsa pre-pass (avyayībhāva samāsa plan): runs AFTER the kāraka
@@ -565,6 +566,7 @@ class AntarangaPrakriya(PrakriyaBase):
             # non-optional path returns exactly one.
             fired = list(fired_prefix or [])
             forked = []
+            deferred = []
             dhatu = _dhatu_of(inputs)
             elem = inputs[ix]
             while True:
@@ -575,6 +577,9 @@ class AntarangaPrakriya(PrakriyaBase):
                 if not triggered:
                     break
                 s = self.sutra_priority(triggered, [elem, dhatu])
+                eval_log = self._eval_records(
+                    self._karaka_sutras, elem, lambda _: ((elem, dhatu), ctx),
+                    [elem, dhatu]) if self._capture_eval else None
                 if s.optional:
                     # Vibhāṣā fork: the not-applied branch is a clone with s
                     # disabled, run to its own fixpoint (and possibly forking
@@ -583,8 +588,16 @@ class AntarangaPrakriya(PrakriyaBase):
                     se = skip_inputs[ix]
                     se.disabled_sutras.append(s.aps)
                     se.disabled_by[s.aps] = s.aps
+                    skip_inputs.declined = (*getattr(inputs, "declined", ()), s.aps)
+                    mark = len(self.prepass_steps)
                     forked.extend(_run_fixpoint(skip_inputs, ix, fired))
+                    self._defer_fork_steps(mark, deferred)
+                before = self._snapshot(elem, dhatu)
                 elem = _apply(inputs, ix, s, fired)
+                self._log_prepass_step("karaka", s, before, self._snapshot(elem, dhatu),
+                                       inputs, triggered, ctx, eval_log)
+            for steps in deferred:
+                self.prepass_steps.extend(steps)
             log_entry = {"index": ix, "fired": fired, "tags": sorted(elem.tags)}
             return [(inputs, log_entry)] + forked
 
@@ -744,6 +757,7 @@ class AntarangaPrakriya(PrakriyaBase):
                 # applied (reordered) branch; the skip branch re-runs the sweep with the
                 # optional rules disabled, so any obligatory reorders (2.2.32–36) still
                 # apply but the optional one does not → the input order is kept there.
+                pristine.declined = (*getattr(inputs, "declined", ()), *forked)
                 self._purvanipata_sweep(pristine, _flagged, _avasana_between,
                                         skip_optional=True)
                 pre_branches = [inputs, pristine]
@@ -816,7 +830,7 @@ class AntarangaPrakriya(PrakriyaBase):
                            skip_optional=False):
         """SWEEP 1 of the samāsa pre-pass — physical pūrva-nipāta (2.2.30).
 
-        Returns True if an OPTIONAL ordering rule (2.2.37 वा) fired — the caller then also
+        Returns the OPTIONAL ordering rules (2.2.37 वा) that fired — if any, the caller also
         builds a skip branch (this same sweep with skip_optional=True). skip_optional omits
         the optional rules, so the obligatory reorders still apply but the vibhāṣā does not.
 
@@ -834,7 +848,7 @@ class AntarangaPrakriya(PrakriyaBase):
         rules write ?pUrvanipAta and nothing else, so SWEEP 2 sees a clean order."""
         ordered = [s for s in sorted(self._purvanipata_sutras, key=lambda s: s._aps_num)
                    if not (skip_optional and getattr(s, "optional", False))]
-        forked = False
+        forked = []
         i = 0
         while i < len(inputs):
             if not self._is_samasa_member(inputs[i]):
@@ -855,15 +869,30 @@ class AntarangaPrakriya(PrakriyaBase):
             fired = None
             for s in ordered:
                 if s.isTriggered(lp, rp, context=ctx):
+                    before = self._snapshot(lp, rp)
+                    triggered, eval_log = [s], None
+                    if self._capture_eval:
+                        triggered = [t for t in ordered if t.isTriggered(lp, rp, context=ctx)]
+                        eval_log = self._eval_records(ordered, lp, lambda _: ((lp, rp), ctx))
+                        eval_log["priority_trace"] = [
+                            {"s1": s.aps, "s2": t.aps, "winner": s.aps,
+                             "reason": f"pūrva-nipāta: lower APS wins ({s.aps})"}
+                            for t in triggered[1:]]
                     r = s.operate(lp, rp)
                     r = s.update(lp, rp, *r)
                     inputs.replace_at(i, r[0])
                     inputs.replace_at(b, r[1])
                     fired = s
                     if getattr(s, "optional", False):
-                        forked = True
+                        forked.append(s.aps)
                     break
-            if fired is not None and self._commit_purvanipata(inputs, i, b):
+            moved = False
+            if fired is not None:
+                after = self._snapshot(inputs[i], inputs[b])
+                moved = self._commit_purvanipata(inputs, i, b)
+                self._log_prepass_step("purvanipata", fired, before, after, inputs,
+                                       triggered, eval_log=eval_log, moved=moved)
+            if moved:
                 logger.debug(f"Pūrva-nipāta [{fired.aps}] @({i},{b}): reordered")
                 self.karaka_log.append({"index": i, "fired": [fired.aps],
                                         "tags": sorted(inputs[i].tags),
@@ -1115,6 +1144,7 @@ class AntarangaPrakriya(PrakriyaBase):
         The a,b indices are stable across the clone (rules only write tags)."""
         fired = list(fired_prefix or [])
         forked = []
+        deferred = []
         lp, rp = inputs[a], inputs[b]
         while True:
             ctx = (inputs[a - 1] if a - 1 >= 0 else None,
@@ -1125,6 +1155,10 @@ class AntarangaPrakriya(PrakriyaBase):
             if not triggered:
                 break
             s = self.sutra_priority(triggered, [lp, rp])
+            before = self._snapshot(lp, rp)
+            eval_log = self._eval_records(
+                self._samasa_sutras, lp, lambda _: ((lp, rp), ctx),
+                [lp, rp]) if self._capture_eval else None
             if s.optional:
                 # Vibhāṣā fork: clone with s disabled at the window, run its own
                 # fixpoint; this branch falls through and applies s below.
@@ -1132,7 +1166,10 @@ class AntarangaPrakriya(PrakriyaBase):
                 se = skip[a]
                 se.disabled_sutras.append(s.aps)
                 se.disabled_by[s.aps] = s.aps
+                skip.declined = (*getattr(inputs, "declined", ()), s.aps)
+                mark = len(self.prepass_steps)
                 forked.extend(self._samasa_window_fixpoint(skip, a, b, fired))
+                self._defer_fork_steps(mark, deferred)
             r = s.operate(lp, rp)
             r = s.update(lp, rp, *r)
             nlp, nrp = r[0], r[1]
@@ -1148,6 +1185,10 @@ class AntarangaPrakriya(PrakriyaBase):
             inputs.replace_at(a, nlp)
             inputs.replace_at(b, nrp)
             lp, rp = inputs[a], inputs[b]
+            self._log_prepass_step("samasa", s, before, self._snapshot(lp, rp),
+                                   inputs, triggered, eval_log=eval_log)
+        for steps in deferred:
+            self.prepass_steps.extend(steps)
         if fired:
             # Log BOTH members: the uttara (b) carries the saṁjñā + the fired
             # trace; the pūrva (a) carries samAsaPurva/upasarjana — so the CLI
@@ -1512,29 +1553,72 @@ class AntarangaPrakriya(PrakriyaBase):
             ix = len(_l) - 2
         return _l, ix
 
-    def _eval_sutras_at_window(self, node, ix):
-        """Non-mutating evaluation pass. Returns {"sutras": [...], "priority_trace": [...]}."""
+    def _eval_records(self, sutras, disabled_on, window, priority_v=None):
+        """Non-mutating evaluation of `sutras` at one window, for display.
+
+        disabled_on: the object whose disabled_sutras/disabled_by apply.
+        window(s):   the (lp, rp), (llp, rrp) that sutra s sees.
+        priority_v:  the window sutra_priority was given, or None to skip the
+                     priority trace (the caller has its own selection rule).
+        Returns {"sutras": [...], "priority_trace": [...]}."""
         records = []
         triggered = []
-        for s in self.sutra_list:
-            disabled = s.aps in node.outputs[ix].disabled_sutras
-            disabled_by = node.outputs[ix].disabled_by.get(s.aps) if disabled else None
-            domain_pass = None  # AntarangaPrakriya does not use domain filtering
+        for s in sutras:
+            disabled = s.aps in disabled_on.disabled_sutras
+            disabled_by = disabled_on.disabled_by.get(s.aps) if disabled else None
             if not disabled:
-                cond_pass, cond_detail = s.evalConditionDetail(*self.view(s, node, ix), context=self.view_context(s, node, ix))
+                v, ctx = window(s)
+                cond_pass, cond_detail = s.evalConditionDetail(*v, context=ctx)
             else:
                 cond_pass, cond_detail = None, []
             dev = s.name.devanagari() if not isinstance(s.name, str) else s.name
             records.append({
                 "aps": s.aps, "dev": dev, "disabled": disabled,
-                "disabled_by": disabled_by, "domain_pass": domain_pass,
+                "disabled_by": disabled_by,
+                "domain_pass": None,  # AntarangaPrakriya does not use domain filtering
                 "condition_pass": cond_pass, "condition_detail": cond_detail,
             })
             if cond_pass:
                 triggered.append(s)
-        v = self.view(triggered[0], node, ix) if triggered else None
-        _, priority_trace = self.sutra_priority_detail(triggered, v) if len(triggered) > 1 else (None, [])
+        priority_trace = []
+        if priority_v is not None and len(triggered) > 1:
+            _, priority_trace = self.sutra_priority_detail(triggered, deepcopy(priority_v))
         return {"sutras": records, "priority_trace": priority_trace}
+
+    def _eval_sutras_at_window(self, node, ix):
+        """Evaluation record of a main-scan window. Call BEFORE the winner is applied:
+        an optional winner is marked disabled on the input node, and would otherwise be
+        reported as "previously fired" at the very step where it fires."""
+        return self._eval_records(
+            self._main_sutras, node.outputs[ix],
+            lambda s: (self.view(s, node, ix), self.view_context(s, node, ix)),
+            node.outputs[ix:ix+2])
+
+    # ── Pre-pass step log ────────────────────────────────────────────────────
+    @staticmethod
+    def _snapshot(*objs):
+        """(SLP1 form, tags) of each object, detached from later mutation."""
+        return [(o.canonical(), frozenset(o.tags)) for o in objs]
+
+    def _log_prepass_step(self, stage, s, before, after, inputs, triggered,
+                          context=(None, None), eval_log=None, moved=False):
+        """Record one pre-pass firing: which sutra, on which objects, to what effect.
+        karaka_log keeps only per-element totals; this keeps every step, in order."""
+        self.prepass_steps.append({
+            "stage": stage, "sutra": s, "before": before, "after": after,
+            "context": [o.canonical() if o is not None and _isScalar(o) else ""
+                        for o in context],
+            "also": [t.aps for t in triggered if t is not s],
+            # optional sutras NOT applied on this vibhāṣā branch
+            "declined": getattr(inputs, "declined", ()),
+            "moved": moved, "eval_log": eval_log,
+        })
+
+    def _defer_fork_steps(self, mark, deferred):
+        """A vibhāṣā fork runs its not-applied branch first. Lift the steps it logged
+        (from index mark on) out, so that they follow those of the applied branch."""
+        deferred.append(self.prepass_steps[mark:])
+        del self.prepass_steps[mark:]
 
     def _exec(self, node):
         # Window scan runs only the phonological (bahiranga > -1) rules; the
@@ -1583,6 +1667,8 @@ class AntarangaPrakriya(PrakriyaBase):
             ix = _ix
             logger.debug(f"Triggered at window {ix}: {[str(t) for t in triggered]}")
             s = self.sutra_priority(triggered, node.outputs[ix:ix+2])
+            eval_log = self._eval_sutras_at_window(node, ix) if self._capture_eval else None
+            inner = []
             v = self.view(s, node, ix)
             ctx = self.view_context(s, node, ix)
             logger.debug(f"Sutra {s} View {v} Disabled: {[s for s in v[0].disabled_sutras]}")
@@ -1625,6 +1711,7 @@ class AntarangaPrakriya(PrakriyaBase):
                     hpo = _deduplicate_hier_outputs(hp.output())
                     hp.triggering_sutra_aps = s.aps
                     self.hier_prakriyas.append(hp)
+                    inner.append(hp)
                     logger.debug(f"Hier output for r[{i}] {hpo}")
                     assert len(hpo)==1, f"Unexpected multiple output {hpo} for insertion hier prakriya"
                     # Don't use join_object, since this is not a promotion but a replacement
@@ -1742,8 +1829,8 @@ class AntarangaPrakriya(PrakriyaBase):
             if len(r) > 2:
                 for i in range(len(r)-2):
                     pnr = pnr.copy_insert_at(ix+i+2, r[i+2])
-            eval_log = self._eval_sutras_at_window(node, ix) if self._capture_eval else None
             _ps = PrakriyaNode(pnv, pnr, s, ix, [t for t in triggered if t != s], eval_log=eval_log)
+            _ps.inner_prakriyas = inner
             logger.debug(f'O Node: {_ps.id} [{s.aps}]')
             if node is not None:
                 self.tree.add_child(node, _ps, opt=s.optional)

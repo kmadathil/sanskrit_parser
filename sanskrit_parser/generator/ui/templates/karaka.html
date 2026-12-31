@@ -113,6 +113,15 @@
     .detail { font-size: .76rem; color: #555; padding: 3px 0 1px 70px; line-height: 1.5; }
     .tg { display: inline-block; background: #eef1e6; color: #4a6a1c; border-radius: 4px;
           padding: 0 5px; font-size: .72rem; margin: 1px 1px; font-family: 'SF Mono', Menlo, monospace; }
+    .tg i { color: #8a7a55; font-style: normal; font-family: 'Segoe UI', system-ui, sans-serif; }
+    .tg.gone { background: #fbeae8; color: #a03020; }
+    .muted-d { color: #888; font-size: .8rem; font-weight: 400; }
+    .trace-sec { padding: 7px 14px; background: #faf7ee; border-top: 1px solid #e6dfc8;
+                 font-size: .82rem; font-weight: 600; color: #7a5418; }
+    .trace-branch { padding: 5px 14px; border-top: 1px dashed #d8cfb8; font-size: .82rem; color: #1c5a87; }
+    .why-btn { background: none; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;
+               font-size: .72rem; color: #c17f24; padding: 1px 7px; }
+    .why-btn:hover { border-color: #c17f24; }
     .cand { display: inline-block; background: #f0ece0; color: #777; border-radius: 4px;
             padding: 0 5px; font-size: .72rem; margin: 1px 2px; }
     .cand.win { background: #c17f24; color: #fff; font-weight: 600; }
@@ -154,7 +163,7 @@
       <label class="sem-opt" style="font-size:.82rem;"><input type="checkbox" id="opt-tags">
         <span>show object tags at each sūtra</span></label>
       <label class="sem-opt" style="font-size:.82rem;"><input type="checkbox" id="opt-eval">
-        <span>show evaluation at each sūtra</span></label>
+        <span>show evaluation at each sūtra (what matched, and why)</span></label>
       <label class="sem-opt" style="font-size:.82rem;"><input type="checkbox" id="opt-sandhi">
         <span>join words with sandhi (संहिता) — omits per-word forms</span></label>
       <label class="sem-opt" style="font-size:.82rem;">
@@ -190,6 +199,8 @@
       Each participant's kāraka → vibhakti → surface form is derived in one prakriyā.</div>
   </div>
 </div>
+
+{% include '_eval_popup.html' %}
 
 <script>
 const INV = {{ inventories|tojson }};
@@ -441,13 +452,11 @@ function renderResult(d) {
         <div class="muted" style="font-size:.75rem;margin-top:4px;">${c.members.join(' + ')}</div>
       </div>`).join('')}</div>` : '';
 
+  _evalRegistry = [];
   const trace = d.fired.length ? `
     <details class="trace" open>
-      <summary>Fired kāraka sūtras (${d.fired.length})</summary>
-      ${d.fired.map(f => `<div class="trace-row">
-          <span class="aps">${f.aps}</span>
-          <span class="sk">${f.sk||''}</span>
-          <span class="txt">${f.text||''}</span></div>`).join('')}
+      <summary>Fired kāraka${d.fired.some(f => f.stage !== 'karaka') ? ' & samāsa' : ''} sūtras (${d.fired.length})</summary>
+      ${firedRows(d.fired)}
     </details>` :
     '<div class="muted" style="margin-top:10px;">No kāraka rules fired (no semantic tags → skip-guard).</div>';
 
@@ -456,7 +465,7 @@ function renderResult(d) {
   const phon = (d.phon && d.phon.length) ? `
     <details class="trace" style="margin-top:14px;">
       <summary>Other sūtras fired — phonology & sup (${d.phon.length})</summary>
-      ${d.phon.map(s => phonRow(s)).join('')}
+      ${phonRows(d.phon)}
     </details>` : '';
 
   document.getElementById('results').innerHTML = `
@@ -476,11 +485,67 @@ function tagList(arr) {
   return arr.map(t => `<span class="tg">${t}</span>`).join(' ');
 }
 
-function phonRow(s) {
+// Readable names for the tags that carry a pre-pass rule's result.
+const VAC_NAMES = {{ vacanas|tojson }};
+function tagGloss(t) {
+  if (/^viBakti_\d$/.test(t)) return VIB_NAMES[+t.slice(8) - 1];
+  if (/^vacana_\d$/.test(t))  return VAC_NAMES[+t.slice(7) - 1];
+  return { samAsaPurva: 'pūrvapada', samAsa: 'uttarapada', pUrvanipAta: 'goes first',
+           ekaSeza_lupta: 'elided', ekaSeza_Sizyate: 'survives', aluk: 'keeps its case ending',
+           swap_viBakti: 'case ending replaced' }[t]
+      || (t.startsWith('samasanta_') ? 'takes a samāsānta affix' : '');
+}
+const tagChip = (t, cls, sign) => {
+  const g = tagGloss(t);
+  return `<span class="tg ${cls}">${sign}${esc(t)}${g ? ` <i>${esc(g)}</i>` : ''}</span>`;
+};
+// What the sūtra did to each object, beyond the change of form.
+const effectRows = s => (s.effects || []).map(e => `<div class="detail"><b>${esc(e.obj) || '∅'}</b> ${
+    [...e.added.map(t => tagChip(t, '', '+')), ...e.removed.map(t => tagChip(t, 'gone', '−'))].join(' ')}</div>`).join('');
+
+function firedRows(steps) {
+  const STAGE = { karaka: 'Kāraka & vibhakti — word by word', purvanipata: 'Order of the members (pūrva-nipāta)',
+                  samasa: 'Samāsa — each pair of members' };
+  let stage = null;
+  return steps.map((s, i) => {
+    const head = s.stage !== stage ? `<div class="trace-sec">${STAGE[s.stage]}</div>` : '';
+    stage = s.stage;
+    let on = '';
+    if (s.stage === 'karaka') {
+      const [prev, next] = s.context;
+      on = [s.verb && `verb ${esc(s.verb)}`, prev && `after ${esc(prev)}`, next && `before ${esc(next)}`]
+        .filter(Boolean).join(', ');
+    }
+    return head + stepRow(s, `Step ${i + 1}`, on && `<span class="muted-d">(${on})</span>`);
+  }).join('');
+}
+
+function phonRows(steps) {
+  let sec, started = false;
+  const compounds = steps.some(s => s.section);
+  return steps.map((s, i) => {
+    let head = '';
+    const key = JSON.stringify(s.section);
+    if (compounds && (!started || key !== sec))
+      head += `<div class="trace-sec">${s.section
+        ? `Inside the compound: ${esc(s.section.title)} → ${esc(s.section.forms.join(' / '))}`
+        : 'The sentence'}</div>`;
+    sec = key; started = true;
+    if (s.branch) head += `<div class="trace-branch">branch ${s.branch.n}/${s.branch.total} → ${esc(s.branch.form)}${
+      s.branch.n > 1 ? ' <span class="muted-d">(only the steps that differ)</span>' : ''}</div>`;
+    const [pre, post] = s.context;
+    const ctx = (pre || post) ? `<div class="detail">in: ${esc(pre)} <b>«${esc(s.from)}»</b> ${esc(post)}</div>` : '';
+    return head + stepRow(s, `Step ${i + 1}`, '', ctx);
+  }).join('');
+}
+
+function stepRow(s, label, on = '', extra = '') {
   const change = s.changed
-    ? `${s.from} <span style="color:#c17f24;">→</span> ${s.to}`
-    : `<span class="muted">${s.from} (no change)</span>`;
-  let detail = '';
+    ? `${esc(s.from)} <span style="color:#c17f24;">→</span> ${esc(s.to)}`
+    : `${esc(s.from)}${(s.effects || []).length ? '' : ' <span class="muted">(no change)</span>'}`;
+  let detail = extra + effectRows(s);
+  if ((s.declined || []).length)
+    detail += `<div class="detail">vibhāṣā branch without ${s.declined.map(esc).join(', ')}</div>`;
   if (s.tags) {
     detail += `<div class="detail">
       <div><b>in</b> &nbsp;${tagList(s.tags.in_l)} &nbsp;│&nbsp; ${tagList(s.tags.in_r)}</div>
@@ -488,15 +553,20 @@ function phonRow(s) {
     </div>`;
   }
   if (s.eval) {
-    const cand = s.eval.candidates.map(c =>
-      `<span class="cand ${c.aps===s.aps?'win':''}">${c.aps} ${c.dev}${c.disabled_by?' ✗('+c.disabled_by+')':''}</span>`).join(' ');
-    detail += `<div class="detail"><b>eval</b> ${s.eval.n_evaluated} checked · matched: ${cand || '<span class="muted">none</span>'}</div>`;
+    const matched = s.eval.sutras.filter(r => r.condition_pass);
+    const cand = matched.map(r =>
+      `<span class="cand ${r.aps === s.aps ? 'win' : ''}">${esc(r.aps)} ${esc(r.dev)}</span>`).join(' ');
+    const key = _evalRegistry.push(s.eval) - 1;
+    const args = [key, s.aps, s.also.map(a => a.aps), `${label} — ${s.aps}`].map(a => esc(JSON.stringify(a))).join(',');
+    detail += `<div class="detail"><b>eval</b> matched: ${cand}
+      <button type="button" class="why-btn" onclick="showEvalPopup(${args})">🔍 why? (${s.eval.sutras.length} checked)</button></div>`;
   }
   return `<div class="trace-row" style="flex-direction:column;align-items:stretch;gap:3px;">
       <div style="display:flex;gap:12px;align-items:baseline;">
-        <span class="aps">${s.aps}${s.opt?' *':''}</span>
-        <span class="txt" style="flex:1;">${s.name}</span>
-        <span style="font-size:1rem;">${change}</span>
+        <span class="aps">${esc(s.aps)}${s.opt ? ' *' : ''}</span>
+        <span class="sk">${s.sk || ''}</span>
+        <span class="txt" style="flex:1;">${esc(s.name)}</span>
+        <span style="font-size:1rem;">${change} ${on}</span>
       </div>
       ${detail}
     </div>`;

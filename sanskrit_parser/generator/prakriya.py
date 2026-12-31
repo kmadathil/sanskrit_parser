@@ -531,6 +531,8 @@ class PrakriyaNode(object):
         self.other_sutras = other_sutras
         self.index = ix
         self.eval_log = eval_log
+        # Inner prakriyas run by this step (an inserted augment resolving in place)
+        self.inner_prakriyas = []
 
     def __str__(self):
         return f"{self.id} {self.sutra} {self.inputs} {self.index}-> {self.outputs}"

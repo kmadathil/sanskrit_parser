@@ -70,3 +70,65 @@ def test_ekasesa_role_is_on_the_surviving_member(client):
     preset = next(p for p in SAMASA_PRESETS if p["dev"] == "हंसौ")
     d = _derive(client, preset["sentence"], **preset["options"])
     assert [w["samasa"] for w in d["words"]] == [[], ["ekaSeza_Sizyate"]]
+
+
+# ── Composer trace: what fired, on what, to what effect, in which order, and why ──────
+
+def _preset(client, dev, **extra):
+    p = next(p for p in SAMASA_PRESETS if p["dev"] == dev)
+    return _derive(client, p["sentence"], **p["options"], encoding="slp1", **extra)
+
+
+def _added(step, obj):
+    return {t for e in step["effects"] if e["obj"] == obj for t in e["added"]}
+
+
+def test_fired_karaka_steps_name_their_object_and_effect(client):
+    d = _derive(client, [{"stem": "hari", "vacana": 1, "sem": ["semantic_Ipsitatama"]},
+                         {"verb": "Bajati"}], encoding="slp1")
+    assert [(s["aps"], s["from"], s["verb"]) for s in d["fired"]] == [
+        ("1.4.49", "hari", "Bajati"), ("2.3.2", "hari", "Bajati")]
+    assert "kAraka_karma" in _added(d["fired"][0], "hari")
+    assert "viBakti_2" in _added(d["fired"][1], "hari")
+
+
+def test_fired_samasa_steps_are_in_firing_order(client):
+    d = _preset(client, "हरिहरौ")
+    first, second = d["fired"][:2]
+    # pūrva-nipāta reorders the members before the compound is formed
+    assert (first["aps"], first["from"], first["to"]) == ("2.2.32", "hara | hari", "hari | hara")
+    assert second["aps"] == "2.2.29"
+    assert "dvandva" in _added(second, "hara")
+
+
+def test_compound_is_derived_before_its_sentence(client):
+    """The trace used to open with the final 8.2.66/8.3.15 and only then derive the members."""
+    phon = _preset(client, "महाराजः")["phon"]
+    in_compound = [bool(s["section"]) for s in phon]
+    assert in_compound == sorted(in_compound, reverse=True) and in_compound[0]
+    aps = [s["aps"] for s in phon]
+    assert aps.index("2.4.71") < aps.index("6.4.144") < aps.index("8.2.66") < aps.index("8.3.15")
+    assert phon[-1]["to"] == "mahArAjaH"
+
+
+def test_vibhasha_branches_are_kept_apart(client):
+    d = _preset(client, "हस्तेबन्धः")
+    assert [s["section"]["forms"] for s in d["phon"] if s["section"]] \
+        == [["hastebanDas"]] * 5 + [["hastabanDas"]] * 5
+    assert [s["branch"]["form"] for s in d["phon"] if s["branch"]] == ["hastebanDaH", "hastabanDaH"]
+    assert ["6.3.13"] in [s["declined"] for s in d["fired"]]
+
+
+@pytest.mark.parametrize("dev", ["महाराजः", "हरिहरौ", "हस्तेबन्धः", "रामौ"])
+def test_evaluation_explains_every_step(client, dev):
+    d, plain = _preset(client, dev, eval=True), _preset(client, dev)
+    assert d["branches"] == plain["branches"]
+    for s in d["fired"] + d["phon"]:
+        recs = {r["aps"]: r for r in s["eval"]["sutras"]}
+        # Also for an optional sūtra, which is disabled on its input once it has fired.
+        assert recs[s["aps"]]["condition_pass"], s["aps"]
+        assert recs[s["aps"]]["condition_detail"], s["aps"]
+        failed = [r for r in recs.values() if r["condition_pass"] is False]
+        assert any(not c["result"] for r in failed for c in r["condition_detail"])
+        for other in s["also"]:
+            assert any(other["aps"] in (t["s1"], t["s2"]) for t in s["eval"]["priority_trace"])
