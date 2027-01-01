@@ -859,6 +859,8 @@
       - and
       - ?pada
       - ?!na_pada   # na at pada boundary has been seen by other sutras
+      - ?!antAdivat  # last vowel shared with rp (6.1.85): wait for the join. Splitting lp now
+                     # would copy the vowel in and block 8.4.58 (अम्बर + अश्व → अम्बराश्वः)
       - $$has_anusvara_jhal
   xform:
     l: null

@@ -1599,15 +1599,13 @@ samasa_asraya_tests = [
     {
         # कारीषगन्ध्या बन्धुरस्य = कारीषगन्धीबन्धु — 6.1.14's bahuvrīhi, before बन्धु. SK's
         # क्लीबनिर्देश (neuter citation) is why the referent liṅga is napum here.
-        # The anusvāra spelling is the engine's: न् before the झल् ध् becomes ṁ by 8.3.24
-        # नश्चापदान्तस्य झलि, which is the same phoneme sequence as SK's कारीषगन्धी.
         "label": "X8-kArIzaganDIbanDu-SK1005-6.1.14",
         "type": "bahuvrIhi",
         "referent_linga": "napum",
         "purva": {"stem": "kArIzaganDyA"},
         "uttara": {"stem": "banDu", "vacana": 1},
         "fired": ["2.2.24", "6.1.14", "6.3.139"],
-        "surface": "कारीषगंधीबन्धु",
+        "surface": "कारीषगन्धीबन्धु",
     },
     {
         # बहुव्रीहाविति किम् — कारीषगन्ध्याया बन्धुः = कारीषगन्ध्याबन्धुः: a ṣaṣṭhī-tatpuruṣa
@@ -1618,6 +1616,6 @@ samasa_asraya_tests = [
         "uttara": {"stem": "banDu", "vacana": 1},
         "fired": ["2.2.8"],
         "not_fired": ["6.1.13", "6.1.14", "6.3.139"],
-        "surface": "कारीषगंध्याबन्धुः",
+        "surface": "कारीषगन्ध्याबन्धुः",
     },
 ]

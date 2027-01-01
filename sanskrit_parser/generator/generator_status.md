@@ -117,7 +117,7 @@ The "Forms affected" column uses the convention:
 | 120 | 8.4.63 | शश्छोऽटि | ś + aṭ: ch (namaś + ca → namaścca) |
 | 121 | 8.4.55 | खरि च | Jhal before khar: jhar → car (t before k etc.) |
 | 122 | 8.3.23 | मोऽनुस्वारः | m at pada-end → anusvāra (rāmam → rāmaṁ) |
-| 123 | 8.3.24 | नश्चापदान्तस्य झलि | non-pada-final n before jhal → anusvāra |
+| 123 | 8.3.24 | नश्चापदान्तस्य झलि | non-pada-final n before jhal → anusvāra. Waits while lp is `?antAdivat` (last vowel shared, 6.1.85), until the words join |
 | 124 | 8.4.58 | अनुस्वारस्य ययि परसवर्णः | Anusvāra before yay: parasavarna (rāmaṁ karoti → rāmaṅ k°) |
 | 125 | 8.4.59 | वा पदान्तस्य | Pada-final anusvāra: parasavarna optional |
 | 127 | 8.3.26 | हे मपरे वा | optional reversion: anusvāra M → m before h when h is m-para (rr=m); overrides SK123 |

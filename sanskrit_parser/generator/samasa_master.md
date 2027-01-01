@@ -215,7 +215,7 @@ To recheck a range, from the repo root:
 
 Run the tests from `sanskrit_parser/generator/test`, with `PYTHONPATH` set to the repo root.
 
-**All samāsa tests** (533 tests, about 30 s):
+**All samāsa tests** (547 tests, about 30 s):
 
 ```bash
 cd /Users/karthik/personal_projects/sanskrit_parser/sanskrit_parser/generator/test && PYTHONPATH=/Users/karthik/personal_projects/sanskrit_parser /Users/karthik/venvs/sanskrit/bin/pytest -n 8 --dist worksteal test_samasa_*.py test_ekasesa.py
@@ -242,7 +242,7 @@ cd /Users/karthik/personal_projects/sanskrit_parser/sanskrit_parser/generator/te
 | [test_samasa_dvandva.py](test/test_samasa_dvandva.py) | 31 | `samasa_dv_tests` |
 | [test_ekasesa.py](test/test_ekasesa.py) | 15 | `ekasesa_tests` |
 | [test_samasa_asraya.py](test/test_samasa_asraya.py) | 140 | `samasa_asraya_tests` |
-| [test_samasa_vakya.py](test/test_samasa_vakya.py) | 95 | in the file: compounds in a sentence, with kāraka roles and beside each other |
+| [test_samasa_vakya.py](test/test_samasa_vakya.py) | 109 | in the file: compounds in a sentence, with kāraka roles and beside each other |
 | [test_stri_advisory.py](test/test_stri_advisory.py) | 20 | the hint matches the affix really chosen |
 | [test_stri_advisory_taddhita.py](test/test_stri_advisory_taddhita.py) | 33 | the same, after a taddhita |
 | [test_stri_rule_audit.py](test/test_stri_rule_audit.py) | 2 | which feminine rules can be advised early |
@@ -293,7 +293,7 @@ Aṣṭādhyāyī id in the label.
 | [ni_ap_derivation_plan.md](ni_ap_derivation_plan.md) | Deriving feminines instead of storing them |
 | [word_formation_ordering_plan.md](word_formation_ordering_plan.md) | The advisory pass; status of each feminine stem |
 | [karaka_plan.md](karaka_plan.md) | The kāraka pre-pass that samāsa builds on |
-| [compound_sentence_plan.md](compound_sentence_plan.md) | Compounds inside sentences: kāraka roles and neighbours under sandhi (done), anusvāra |
+| [compound_sentence_plan.md](compound_sentence_plan.md) | Compounds inside sentences: kāraka roles and neighbours under sandhi, nasals before a stop (all done) |
 
 ---
 

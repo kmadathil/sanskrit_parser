@@ -339,23 +339,24 @@ def anusvara_jhal_string(s, apply=True):
     """8.3.24 naścāpadāntasya jhali: m or n (not at string-final position) → M before Jal.
 
     Scans s for every m or n at position i (i < len(s)-1). Qualifies when s[i+1] is in
-    the Jal pratyahara. Replaces qualifying m/n with M (anusvāra).
+    the Jal pratyahara. Replaces qualifying m/n with M (anusvāra), and splits the string
+    after the LAST one, which is the only one 8.4.58 then sees. So an earlier m/n that is
+    already the nasal of the stop after it (mb, nD) is left alone: 8.3.24 + 8.4.58 would
+    only change it and change it back (कारीषगन्ध्या + बन्धु → कारीषगन्ध्याबन्धुः).
 
-    apply=True  (xform use):       return modified string
+    apply=True  (xform use):       return (string up to the last M, the rest)
     apply=False (condition check): return True if any m/n would be changed
     """
+    sites = [i for i in range(len(s) - 1)    # āpadāntasya: exclude final position
+             if s[i] in ('m', 'n') and isInPratyahara('Jal', s[i + 1])]
+    if not apply:
+        return bool(sites)
     result = list(s)
-    changed = False
-    k = 0
-    for i in range(len(s) - 1):    # āpadāntasya: exclude final position
-        if s[i] in ('m', 'n') and isInPratyahara('Jal', s[i + 1]):
+    k = sites[-1] if sites else 0
+    for i in sites:
+        if i == k or s[i + 1] not in {'m': 'pPbB', 'n': 'tTdD'}[s[i]]:
             result[i] = 'M'
-            changed = True
-            k = i
-    if apply:
-        return "".join(result[0:k+1]), "".join(result[k+1:])
-    else:
-        return changed
+    return "".join(result[0:k+1]), "".join(result[k+1:])
 
 
 def has_anusvara_jhal(s):

@@ -1,6 +1,6 @@
 # Compounds inside sentences: plan
 
-Status: **phases K and V done, N planned** (2026-12-31).
+Status: **all three phases (K, V, N) done** (2026-12-31).
 
 A compound derived on its own is correct. Three things go wrong when it sits in a sentence:
 
@@ -126,22 +126,153 @@ and `--end-compound`, used around the `-k` / `-w` words. Leave `--samasa` as it 
 - `test_ui.py`: two compounds of the same kind, with sandhi on.
 - Command line: two compounds and a verb; the verb must not become a member.
 
-## Phase N: anusvāra before a stop
+## Phase N: anusvāra before a stop (DONE)
 
-Two faults in SK123 / 8.3.24 and SK124 / 8.4.58, both in how the string is split.
+Built with option A for fault 1 and the fix described for fault 2. The analysis below describes the
+code before the fix; "Now" in its first table means then.
 
-1. **Shared vowel.** After SK85 / 6.1.101 or SK69 / 6.1.87 the joined vowel sits on the right-hand
-   piece, and the left is tagged `?antAdivat`. 8.3.24 then sees that vowel as its own and copies it
-   in, and the tag passes to the split pieces.
-   **Fix:** add `?!antAdivat` to the condition of 8.3.24. It still applies once the pieces join.
-2. **Several nasals in one word.** 8.3.24 changes every म् / न् before a stop but splits at the last,
-   so 8.4.58 restores only that one: `pItAMbaraHpItAmbaraH`.
-   **Fix:** in `anusvara_jhal_string` (`paribhasha.py`), leave an earlier nasal alone when it
-   already matches its stop (म् before p-class, न् before t-class). The two rules would only change
-   it and change it back.
+Two independent faults share one symptom: a nasal before a stop comes out wrong. Fault 1 is the
+antādivat one. All forms and steps below are traced from the current code.
 
-Making `insert()` use the bare string was also tried. It fixes only half of fault 1
-(`MMbarASvaH`), so it is not proposed.
+| Input | Now | Should be | Fault |
+|---|---|---|---|
+| अम्बर + अश्व, tatpuruṣa | `MMbarAASvaH` | `ambarASvaH` | 1 |
+| अम्बर + ईश, tatpuruṣa | `MMbareeSaH` | `ambareSaH` | 1 |
+| देव + अम्बर + अश्व, dvandva | `MMbarAASvadevAH` | `ambarASvadevAH` | 1 |
+| पीताम्बरः + पीताम्बरः, sandhi on | `pItAMbaraHpItAmbaraH` | `pItAmbaraHpItAmbaraH` | 2 |
+| कारीषगन्ध्या + बन्धु, tatpuruṣa | `kArIzagaMDyAbanDuH` | `kArIzaganDyAbanDuH` | 2 |
+| अम्बर + अम्बर, tatpuruṣa | `MMbarAAmbaram` | `ambarAmbaram` | 1, then 2 |
+| अम्बर + पुत्र; अश्व + अम्बर | right | | none (controls) |
+
+### Background: how 8.3.24 and 8.4.58 run
+
+SK123 / 8.3.24 (नश्चापदान्तस्य झलि) makes a word-internal म् / न् into anusvāra before a झल्.
+SK124 / 8.4.58 (अनुस्वारस्य ययि परसवर्णः) then turns the anusvāra into the nasal of the next stop.
+For म्ब् the two cancel out: `mb` → `Mb` → `mb`.
+
+8.4.58 only looks at a boundary between two pieces (`l: M`, `r: _yay`). So 8.3.24 **cuts the word
+after the nasal**, and the pieces go through a small derivation of their own. अम्बर + पुत्र:
+
+| Step | Left | Right |
+|---|---|---|
+| 8.3.24 changes `m` and cuts | `aM` + `bara` | `putraH` |
+| 8.4.58, inside the left piece | `am` + `bara` | `putraH` |
+| Pieces rejoined | `ambara` | `putraH` |
+
+8.3.24 is one rule with two halves. `xform` gives the part up to the nasal, `insert` gives the rest.
+Each computes `anusvara_jhal_string(lc+l)` for itself: `[0]` in `xform`, `[1]` in `insert`.
+
+### Background: what `?antAdivat` is
+
+When two vowels merge into one (SK85 / 6.1.101, SK69 / 6.1.87, and the other rules of the
+6.1.84 section), SK75 / 6.1.85 (अन्तादिवच्च) counts the result as both the end of the first word
+and the start of the second. The engine has only one place to store it, and uses the right-hand word:
+`ambara` + `aSva` → `ambar` + `ASva`.
+
+It makes up for the missing left-hand vowel in three ways:
+
+1. **The tag.** `_apply_antadivat` puts `?antAdivat` on the left piece.
+2. **A borrowed vowel.** When a *condition* is checked, `_env` (`sutra.py`) reads the left piece as if
+   it still had the vowel: `l` = `A`, `lc` = `ambar`. When a string is *built*, it does not:
+   `l` = `r`, `lc` = `amba`. The flag `for_xform=True` selects the second view.
+3. **Switched-off rules.** Rules that need both `l` and `r` are disabled on the left piece, since one
+   vowel cannot fill both places. That is 121 rules, **8.4.58 among them**. A comment in the code calls
+   this safe for rules needing a consonant in `r`, as the right side begins with the shared vowel.
+
+All three describe one boundary, `ambar | ASva`. They mean nothing anywhere else.
+
+### Fault 1: 8.3.24 cuts a word whose last vowel is shared
+
+**Problem.** अम्बर + अश्व, step by step:
+
+| Step | Left | Right |
+|---|---|---|
+| 6.1.101 | `ambar` `?antAdivat` | `ASvaH` |
+| 8.3.24, `xform` half: sees `ambar` | `aM` | `ASvaH` |
+| 8.3.24, `insert` half: sees `ambarA` | `aM` + `barA` | `ASvaH` |
+| 8.4.58.1, inside the left piece | `MM` + `barA` | `ASvaH` |
+| Joined | `MMbarA` | `ASvaH` → `MMbarAASvaH` |
+
+Two things went wrong: a second `A` appeared, and `am` became `MM`.
+
+**Cause.** 8.3.24 opens a new boundary, `aM | bar`, inside the left word, and all three parts of the
+antādivat arrangement are applied where they do not belong:
+
+- **1a. The borrowed vowel is copied in.** `Sutra.insert` builds a string, but uses the condition view,
+  so it gets `barA`. The real vowel is still on `ASva`, hence `AA`. (`operate`, which runs `xform`,
+  correctly passes `for_xform=True`.)
+- **1b. The tag goes along with `aM`.** At `aM | bar` the engine now takes `b` for a shared vowel:
+  `l` = `b`, `ll` = `M`. That happens to fit 8.4.58.1, a variant meant for a nasal *one place before*
+  the end (प्रत्यञ्च्). It rewrites the wrong letters: the `a` is lost, and `M` is doubled.
+- **1c. 8.4.58 is still switched off on `aM`.** The rule that should restore `m` cannot run. The
+  "safe" assumption above fails here, because the cut puts a real consonant on the right.
+
+Fixing only some of these is not enough:
+
+| Fixed | अम्बर + अश्व |
+|---|---|
+| nothing | `MMbarAASvaH` |
+| 1a | `MMbarASvaH` |
+| 1a, 1b | `aMbarASvaH` |
+| 1a, 1b, 1c | `ambarASvaH` |
+
+अश्व + अम्बर is right today because the left word, `aSv`, has no nasal. The nasal is in the right-hand
+word, and 8.3.24 reaches it only after the two are joined and the tag is gone.
+
+**Why the vowel sandhi comes first.** Both rules match as soon as 2.4.71 has removed the inner case
+ending and `ambara` is a pada beside `aSvas`. 8.3.24 is in the tripādī, so by 8.2.1 (पूर्वत्रासिद्धम्)
+it is invisible to 6.1.101, which therefore wins. This is the *first* run of 8.3.24, not a repeat; a
+repeat is what causes fault 2.
+
+**Two ways to fix it.** Both give every form in the table at the top, together with the fix for fault 2.
+
+- **Option A (chosen): 8.3.24 waits.** Add `?!antAdivat` to its condition. The left word is then
+  not cut while its vowel is shared. `join_objects` drops the tag when the words join, and 8.3.24 runs
+  on the whole: `ambarASvaH` → `aM` + `barASvaH` → `am` + `barASvaH`. The change is one line.
+- **Option B: confine antādivat to its own boundary.** Give `insert` the `for_xform=True` view (1a). In
+  `_exec`, take the tag (1b) and the switched-off rules (1c) off the piece before its inner derivation,
+  and put them back after. `?pada` and `ru` are already handled that way there.
+
+| | Option A | Option B |
+|---|---|---|
+| Size | One condition in the YAML | Two places in the engine |
+| Rules affected | 8.3.24 only | Every rule with an `insert` (43 entries) |
+| When अम्बर's nasal is handled | After joining, one step late | At once, as for अम्बर + पुत्र |
+| Protects a future rule that cuts a word | No | Yes |
+| Full suite, with the fault 2 fix | Only the two recorded forms below change | The same |
+
+**Is waiting correct?** 8.3.24 applies to the म् of अम्बर either way, and the vowel sandhi does not
+touch that म्. Waiting changes the step at which the rule runs, not its result. It does get its turn:
+I also traced अम्बराश्वम् + पुत्रः, where a second junction follows at once, and it ran there.
+
+A is recommended because it fixes every known case with the least reach. B is the more faithful model
+of 6.1.85 and is worth choosing if more rules will cut words.
+
+### Fault 2: only the last nasal is restored
+
+**Problem.** Joining two words makes a new object with nothing switched off, so 8.3.24 runs once on each
+word and **again on the joined whole**. कारीषगन्ध्या + बन्धु:
+
+| Step | Form |
+|---|---|
+| 8.3.24 on the first word | `kArIzagaM` + `DyA` |
+| 8.4.58 | `kArIzagan` + `DyA`: right |
+| Words joined, 8.3.24 again | `kArIzagaMDyAbaM` + `DuH` |
+| 8.4.58 | `kArIzagaMDyAban` + `DuH`: first nasal lost |
+
+The first word was right until the second pass undid it.
+
+**Cause.** `anusvara_jhal_string` changes *every* nasal that qualifies but cuts only at the *last*.
+8.4.58 looks only at the cut, so earlier nasals stay as anusvāra. Any word with two such nasals is
+affected; antādivat plays no part.
+
+**Fix.** In `anusvara_jhal_string` (`paribhasha.py`), leave an earlier nasal alone if it already matches
+its stop (`m` before p-class, `n` before t-class). 8.3.24 and 8.4.58 together would only change it and
+change it back. The last nasal is still changed and cut as now, so the trace still shows both rules.
+
+An earlier nasal that does *not* match its stop still becomes anusvāra and stays so. That is right before
+a sibilant or ह्. Before a stop it would be wrong, but no current stem has that pattern except `dfnBU`,
+which is exempt from 8.3.24 (`?na_pada`).
 
 ### Engine tests
 
@@ -156,11 +287,11 @@ Making `insert()` use the bare string was also tried. It fixes only half of faul
 Also unit-test `anusvara_jhal_string` directly: no nasal, one, two matching, and one non-matching
 before a matching one.
 
-### Two recorded forms change
+### Two recorded forms changed
 
-`test/samasa_asraya_list.py`, SK1005 / 6.1.14: कारीषगंधीबन्धु and कारीषगंध्याबन्धुः become
-कारीषगन्धीबन्धु and कारीषगन्ध्याबन्धुः. The recorded forms contain fault 2; within a word 8.4.58 is
-obligatory. **To be confirmed before editing.**
+`test/samasa_asraya_list.py`, SK1005 / 6.1.14: कारीषगंधीबन्धु and कारीषगंध्याबन्धुः became
+कारीषगन्धीबन्धु and कारीषगन्ध्याबन्धुः. The old forms contained fault 2; within a word 8.4.58 is
+obligatory.
 
 ## Finishing each phase
 
@@ -176,10 +307,12 @@ In-memory patches, repo unchanged:
 |---|---|
 | Full suite with K1, K2 for dvandva only, V1, N | 8,622 passed, 3 failed |
 | Samāsa and UI tests with K2 for bahuvrīhi added | 545 passed, the same 3 failed |
+| Full suite on the committed K and V, with phase N option B | 8,732 passed, 2 failed |
 | 42 presets, before K2 for bahuvrīhi was added | all as expected |
 | 49 compound pairs, before the second N fix | all formed two units; one still had fault 2, since fixed |
 
-The three failures are the two forms in phase N and the UI trace-order test in phase K.
+The three failures are the two forms in phase N and the UI trace-order test in phase K. The first run
+used phase N option A; the two failures under option B are the same two forms.
 
 Not tried at the time: V2, V3, and the full suite with K2 for bahuvrīhi.
 

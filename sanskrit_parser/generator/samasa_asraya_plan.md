@@ -559,9 +559,8 @@ feared ("the only phase needing a genuinely new stem class"; one stem sufficed, 
   not re-shorten the fresh ī — and here it cannot: X2's 6.3.61 is scoped to `?gAlava_hrasva`, and
   6.3.43/6.3.63 need `?NI`/`?Ap`, neither of which survives on the residue. A case where two
   earlier scoping decisions paid off without being aimed at this.
-- कारीषगंधीबन्धु comes out with anusvāra where SK writes कारीषगन्धी — same phonemes (8.3.24
-  नश्चापदान्तस्य झलि before ध्). The tatpuruṣa path keeps न् for the identical pūrva, so this is a
-  pre-existing orthographic inconsistency, not something X8 introduced.
+- कारीषगन्धीबन्धु used to come out as कारीषगंधीबन्धु: 8.3.24 ran again on the joined word and only the
+  last nasal was restored. Fixed in [compound_sentence_plan.md](compound_sentence_plan.md), phase N, fault 2.
 
 Original scope, for reference:
 

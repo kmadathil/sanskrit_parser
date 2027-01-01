@@ -20,6 +20,7 @@ from indic_transliteration import sanscript
 from sanskrit_parser.generator import dhatu as _dhatu
 from sanskrit_parser.generator import pratipadika as _pratipadika
 from sanskrit_parser.generator.antaranga_prakriya import AntarangaPrakriya
+from sanskrit_parser.generator.paribhasha import anusvara_jhal_string
 from sanskrit_parser.generator.prakriya import PrakriyaVakya
 from sanskrit_parser.generator.pratyaya import Adya, avasAna, strI_abs
 
@@ -233,6 +234,45 @@ def test_members_of_one_group_still_combine(tagged):
     units, got = _derive_joined(_grouped(c, 1) if tagged else c)
     assert units == [{"samAsa_gaRa_1"} if tagged else set()]
     assert got == {"DavaKadirapalASAH"}
+
+
+# ── Nasals before a stop (SK123 / 8.3.24, SK124 / 8.4.58) ─────────────────────────────
+
+_PITAMBARA = dict(stems=["pIta", "ambara"], **_BV)
+
+
+@pytest.mark.parametrize("compounds,want", [
+    # 8.3.24 waits while अम्बर shares its last vowel with the next word (?antAdivat)
+    ([dict(stems=["ambara", "aSva"], purva=6)], {"ambarASvaH"}),             # SK85 / 6.1.101
+    ([dict(stems=["ambara", "ISa"], purva=6)], {"ambareSaH"}),               # SK69 / 6.1.87
+    ([dict(stems=["deva", "ambara", "aSva"], kind="dvandva")], {"ambarASvadevAH"}),
+    # … and still applies when another junction follows at once
+    ([dict(stems=["ambara", "aSva"], purva=6, uttara_vibhakti=2), dict(stems=_HARI_HARA, kind="dvandva")],
+     {"ambarASvaMhariharO"}),
+    # several nasals in one word, each restored
+    ([dict(stems=["ambara", "ambara"], purva=6)], {"ambarAmbaram"}),
+    ([_PITAMBARA, _PITAMBARA], {"pItAmbaraHpItAmbaraH"}),
+    # right before the fix too
+    ([dict(stems=["ambara", "putra"], purva=6)], {"ambaraputraH"}),
+    ([dict(stems=["aSva", "ambara"], purva=6)], {"aSvAmbaram"}),
+])
+def test_nasal_before_a_stop_is_kept(compounds, want):
+    words = [_grouped(_compound(**c), n) for n, c in enumerate(compounds)]
+    assert _derive_joined(*words)[1] == want
+
+
+@pytest.mark.parametrize("word,changed,parts", [
+    ("putraH", False, None),
+    ("ambara", True, ("aM", "bara")),
+    ("pumsaH", True, ("puM", "saH")),
+    ("ambarAmbaram", True, ("ambarAM", "baram")),       # the earlier nasal matches its stop
+    ("ganDabanDu", True, ("ganDabaM", "Du")),
+    ("pumsambara", True, ("puMsaM", "bara")),           # the earlier nasal does not
+])
+def test_anusvara_jhal_string(word, changed, parts):
+    assert anusvara_jhal_string(word, apply=False) is changed
+    if changed:
+        assert anusvara_jhal_string(word) == parts
 
 
 # ── The command line builds the same input ───────────────────────────────────────────
