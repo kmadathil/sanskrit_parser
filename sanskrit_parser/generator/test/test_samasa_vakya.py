@@ -174,9 +174,7 @@ _PAIRED = {
 def _sandhi(a, b):
     """The forms of `a` + `b`, for the few endings and beginnings in _PAIRED."""
     if a.endswith("m"):                                  # 8.3.23, optionally 8.4.59
-        # r~ is what the engine gives any final m before r, in plain words too (हरिम् + रामः).
-        # Strictly r has no nasal counterpart; drop it here if 8.4.59 is ever narrowed.
-        nasal = {"D": "n", "k": "N", "r": "r~"}.get(b[0])
+        nasal = {"D": "n", "k": "N"}.get(b[0])           # none for r: test_repha_nasal.py
         return {a[:-1] + "M" + b} | ({a[:-1] + nasal + b} if nasal else set())
     if a.endswith("aH") and b[0] in "Dhr":               # 6.1.114, 6.1.87
         return {a[:-2] + "o" + b}

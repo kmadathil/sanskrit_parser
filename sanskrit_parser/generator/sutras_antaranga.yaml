@@ -798,11 +798,14 @@
 
 
 # 124: अनुस्वारस्य ययि परसवर्णः (8-4-58)
+# "=!r" here, in 8.4.58.1 and in 8.4.59: र् is in यय्, but has no savarṇa close to anusvāra, so
+# there is nothing to substitute. Kāśikā on हयवरट्: न च रेफस्यानुस्वारान्तरतमः सवर्णोऽस्तीति न
+# भविष्यति 'कुण्डं रथेन', 'वनं रथेन' इत्यत्र; on 1.1.9: रेफोष्मणां सवर्णा न सन्ति.
 - sutra: अनुस्वारस्य ययि परसवर्णः
   id: 8.4.58
   condition:
      l: M
-     r: _yay
+     r: [and, _yay, "=!r"]
   xform:
      l: anunasika(r)
 
@@ -815,7 +818,7 @@
   id: 8.4.58.1
   condition:
      ll: M
-     l: _yay
+     l: [and, _yay, "=!r"]
   xform:
      lc: lc[:-1]+anunasika(l)
 
@@ -828,7 +831,7 @@
   condition:
      lp: ?pada
      l: M
-     r: _yay
+     r: [and, _yay, "=!r"]   # न रेफे — see 8.4.58
   xform:
      l: anunasika(r)
   update:
@@ -940,12 +943,14 @@
      r: str("D")
 
 # 116: यरोऽनुनासिकेऽनुनासिको वा (8-4-45)
+# "=!r": र् is in यर्, but the rule does not operate on it. SK: स्थानप्रयत्नाभ्यामन्तरतमे स्पर्शे
+# चरितार्थो विधिरयं रेफे न प्रवर्तते । चतुर्मुखः (ण् would match र् in place only, not in effort).
 - sutra: यरोऽनुनासिकेऽनुनासिको वा 
   id: 8.4.45
   optional: True
   #overrides: 8.2.39
   condition:
-     l: _yar
+     l: [and, _yar, "=!r"]
      lp: ?pada
      r: [N,Y,R,n,m]
   xform:

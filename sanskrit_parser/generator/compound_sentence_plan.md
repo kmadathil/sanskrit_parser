@@ -82,8 +82,9 @@ As built, it follows the plan. Two details the plan left open:
 - In `--compound`, a `strI_abs` belongs to the member before it, so बहुकुमारीकः works there
   though it does not under `--samasa`. The words of a `--compound` stay together without `--sandhi`.
 
-Seen on the way, not part of this plan: SK125 / 8.4.59 also gives an optional `r~r` for a final म्
-before र् (हरिम् + रामः → `harir~rAmaH`), though र् has no nasal counterpart.
+Seen on the way, not part of this plan, and fixed since: SK125 / 8.4.59 also gave an optional `r~r`
+for a final म् before र् (हरिम् + रामः → `harir~rAmaH`). SK124 / 8.4.58, SK125 / 8.4.59 and
+SK116 / 8.4.45 now leave र् alone; the sources are cited at the rules and in `test_repha_nasal.py`.
 
 The plan as written:
 
